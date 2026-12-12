@@ -264,17 +264,6 @@
     const g = String(data.inputs.method || "").toLowerCase() === "terminal growth" ? (data.inputs.growth || 0) : -1;
     return { min: Math.max(4, Math.ceil((g + 0.005) * 1000) / 10), max: 16 };
   }
-  // price vs value on one scale: price marker above the track, your value below, the gap shaded green (upside) or red (downside)
-  function priceValueScale(price, vps, up, h) {
-    if (!price || !(vps > 0)) return "";
-    const a = Math.min(price, vps), b = Math.max(price, vps), mid = (a + b) / 2, half = Math.max((b - a) * 1.4, mid * 0.15), lo = mid - half, hi = mid + half, pos = v => (v - lo) / (hi - lo) * 100;
-    const at = (v, cls, txt) => `<span class="pv-lab ${cls}" style="left:${pos(v).toFixed(2)}%">${txt}</span>`;
-    return `<div class="pv" role="img" aria-label="Share price SEK ${h.fmt(price)}, your value SEK ${h.fmt(vps)}">
-      <div class="pv-row">${at(price, "price", `Price ${h.fmt(price)}`)}</div>
-      <div class="pv-track"><span class="pv-gap ${up >= 0 ? "up" : "down"}" style="left:${pos(a).toFixed(2)}%;width:${(pos(b) - pos(a)).toFixed(2)}%"></span>
-        <span class="pv-dot price" style="left:${pos(price).toFixed(2)}%"></span><span class="pv-dot value" style="left:${pos(vps).toFixed(2)}%"></span></div>
-      <div class="pv-row">${at(vps, "value", `Your value ${h.fmt(vps)}`)}</div></div>`;
-  }
   function valuationParts(ctx, wacc) {
     const { data, h, s } = ctx;
     const res = MMModels.computeValuation(withWacc(data, wacc));
@@ -296,8 +285,7 @@
       <div class="vp-row"><span>÷ Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
       <div class="vp-row vp-total"><span>Value per share</span><b>SEK ${h.fmt(res.vps)}</b></div>
       <div class="vp-row"><span>Share price${s.priceDate ? `<small>as of ${h.fmtDate(s.priceDate)}</small>` : ""}</span><b>${price != null ? "SEK " + h.fmt(price) : "–"}</b></div>
-      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>` +
-      priceValueScale(price, res.vps, up, h);
+      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>`;
     return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%`, res };
   }
   function valuationCard(ctx) {

@@ -515,15 +515,3 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 .adv summary{cursor:pointer;color:var(--blue);font-weight:500;font-size:14px}
 .adv .field{box-sizing:border-box}
 
-/* price vs value scale (v0.35) */
-.pv{margin-top:8px;font-size:12px}
-.pv-row{position:relative;height:18px}
-.pv-lab{position:absolute;transform:translateX(-50%);white-space:nowrap;color:var(--muted)}
-.pv-lab.value{color:#13307A;font-weight:600}
-.pv-track{position:relative;height:6px;border-radius:3px;background:#E1E4EA;margin:3px 0}
-.pv-gap{position:absolute;top:0;bottom:0}
-.pv-gap.up{background:var(--up);opacity:.45}
-.pv-gap.down{background:var(--down);opacity:.45}
-.pv-dot{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;transform:translate(-50%,-50%);border:2px solid #fff;box-sizing:border-box}
-.pv-dot.price{background:#6B7280}
-.pv-dot.value{background:#13307A}

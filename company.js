@@ -530,6 +530,17 @@
     const nf = (v, d) => v == null || !isFinite(v) ? "–" : h.fmt(v, d);
     const day = v => v ? h.fmtDate(String(v).slice(0, 10)) : "–";
     const up = latest && s.price ? latest.valuePerShare / s.price - 1 : null;
+    // implied return: the discount rate at which your model's value per share equals today's share price
+    const imp = (() => {
+      if (!latest) return { text: "–", sub: loadingModels ? "loading…" : modelsFailed ? "could not load" : "no model yet" };
+      if (!data) return { text: "–", sub: "loading…" };
+      if (s.price == null) return { text: "–", sub: "no share price" };
+      const r = impliedWacc(ctx), base = data.inputs && data.inputs.wacc;
+      const sub = base != null ? `a year · your WACC is ${(base * 100).toFixed(1)}%` : "a year at today's price";
+      if (r.wacc != null) return { text: (r.wacc * 100).toFixed(1) + "%", sub };
+      const rg = waccRange(data);
+      return /above/.test(r.error || "") ? { text: `Above ${rg.max}%`, sub } : { text: `Below ${rg.min}%`, sub };
+    })();
     const nextRep = s.report ? `next report ${h.fmtDate(s.report)}${h.daysTo(s.report) >= 0 ? ` (in ${h.daysTo(s.report)} days)` : ""}` : "";
     let html = `<a href="#/" class="back">‹ Watchlist</a>
     <div class="cp-head">
@@ -539,7 +550,7 @@
       <div class="stat"><small>Your value</small><b>${latest ? nf(latest.valuePerShare) : "–"}</b><span class="dim">${latest ? (latest.applied ? `incl. ${h.esc(latest.basis)} actuals` : "SEK per share") : loadingModels ? "loading…" : modelsFailed ? "could not load" : "no model yet"}</span></div>
       <div class="stat"><small>Share price</small><b>${s.price != null ? h.fmt(s.price) : "–"}</b><span class="${s.day >= 0 ? "pos" : "neg"}">${s.day != null ? h.pct(s.day, 2) + " today" : ""}</span></div>
       <div class="stat ${up == null ? "" : up >= 0 ? "stat-up" : "stat-down"}"><small>Upside</small><b>${up == null ? "–" : h.pct(up)}</b><span class="dim">${up == null ? "" : up >= 0 ? "your value is above the price" : "your value is below the price"}</span></div>
-      <div class="stat${s.modelStatus && s.modelStatus.kind === "update" ? " stat-warn" : ""}"><small>Model</small><b class="stat-text">${latest ? "Based on " + h.esc(latest.basis || "–") : loadingModels ? "Loading…" : modelsFailed ? "Not loaded" : "No model yet"}</b><span class="${s.modelStatus && s.modelStatus.kind === "update" ? "upd-text" : "dim"}">${latest ? (s.modelStatus && s.modelStatus.kind === "update" ? h.esc(s.modelStatus.short) : "uploaded " + day(latest.uploadedAt)) : ""}</span></div>
+      <div class="stat"><small>Implied return</small><b>${imp.text}</b><span class="dim">${imp.sub}</span></div>
     </div>`;
     // a new report since the model: short banner
     if (false) {
@@ -565,7 +576,7 @@
     } else if (loadingModels && !latest) {
       html += `<p class="dim">Loading your models…</p>`;
     } else if (latest) {
-      html += `<p class="cp-file"><svg class="xl"><use href="#i-xl"/></svg><span><b>${h.esc(latest.fileName || "Model")}</b><br><span class="dim small">${latest.applied ? "Updated" : "Uploaded"} ${day(latest.uploadedAt)} · based on ${h.esc(latest.basis || "–")} · template ${h.esc(latest.templateVersion || "–")}</span></span></p>
+      html += `<p class="cp-file"><svg class="xl"><use href="#i-xl"/></svg><span><b>${h.esc(latest.fileName || "Model")}</b><br><span class="dim small">${latest.applied ? "Updated" : "Uploaded"} ${day(latest.uploadedAt)} · based on ${h.esc(latest.basis || "–")}</span></span></p>
       <div class="cp-actions"><button class="pill primary" data-action="upload"><svg><use href="#i-up"/></svg>Upload new version</button>
       <button class="pill" data-action="download-model"><svg><use href="#i-down"/></svg>Download my model</button>${tplBtn}${histBtn}</div>
       ${latest.applied ? `<p class="cp-hint">Updated with ${h.esc(latest.basis)} actuals. Want to review your assumptions? <button class="link-btn" data-action="download-model">Download your updated model</button>, change what you like and upload it again</p>` : ""}`;
@@ -637,5 +648,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.32", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.33", render, updateValuation, impliedWacc, fvaPopup };
 })();

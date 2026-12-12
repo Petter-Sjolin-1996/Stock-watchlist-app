@@ -54,3 +54,4 @@ Upload all changed files in one commit (Add file → Upload files), so GitHub Pa
 - v0.30: unlock with a password: Settings encrypts your token with a password you choose (PBKDF2 + AES-GCM) into token-lock.json in this repo; on a new device or in a private window Mr. Market asks for the password instead of the token. Pasting the token still works.
 - v0.31: password for unlocking needs at least 12 characters (was 16).
 - v0.32: simpler Settings: Logged in / Not logged in with Log out and Log in, Change password, and the GitHub connection fields moved under Developer settings (shown when logged in, when no password exists, or with ?dev=1).
+- v0.33: the company page shows an Implied return card instead of Model: the annual return at today's share price if your forecasts come true (the discount rate at which your value per share equals the price). "Template 1.2" removed from the Your model line.

@@ -1,4 +1,4 @@
-:root{--mm-version:"0.29"}
+:root{--mm-version:"0.30"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -499,3 +499,10 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 .cp-hint{margin:12px 0 0;font-size:13.5px;color:var(--muted)}
 .cp-hint .link-btn{padding:0;font-size:13.5px}
 .cp-banner .link-btn.sm{padding:4px 0 0;font-size:13px}
+/* password unlock (v0.30) */
+.pw-h{font-size:16px;font-weight:600;margin:0}
+.pw-ok{margin:0 0 8px;font-size:14px}
+.pw-steps{margin:0;padding-left:20px;font-size:14px;line-height:1.6}
+.pw-blob{margin-top:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:none}
+#dlg-settings .link-btn.sm,#data-status .link-btn.sm{padding:0}
+#pw-result a.pill{text-decoration:none}

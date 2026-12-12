@@ -275,13 +275,6 @@
         <span class="pv-dot price" style="left:${pos(price).toFixed(2)}%"></span><span class="pv-dot value" style="left:${pos(vps).toFixed(2)}%"></span></div>
       <div class="pv-row">${at(vps, "value", `Your value ${h.fmt(vps)}`)}</div></div>`;
   }
-  // slider track: green up to the break-even WACC (your value above today's price), grey above it
-  function breakEven(ctx) {
-    const imp = ctx.s.price ? impliedWacc(ctx) : null, rg = waccRange(ctx.data);
-    if (!imp) return { pct: null };
-    if (imp.wacc) return { pct: (imp.wacc * 100 - rg.min) / (rg.max - rg.min) * 100, wacc: imp.wacc };
-    return { pct: /above/.test(imp.error) ? 100 : 0 };
-  }
   function valuationParts(ctx, wacc) {
     const { data, h, s } = ctx;
     const res = MMModels.computeValuation(withWacc(data, wacc));
@@ -309,7 +302,7 @@
   }
   function valuationCard(ctx) {
     const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
-    const parts = valuationParts(ctx, wacc), be = breakEven(ctx);
+    const parts = valuationParts(ctx, wacc);
     return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>Your valuation</h2><span class="unit">SEK m</span></div>
       <div class="vc-grid">
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li id="wf-note">${parts.note}</li></ul></div>
@@ -317,9 +310,8 @@
           <div id="wf-calc">${parts.calc}</div>
           <div class="vp-wacc">
             <div class="vp-row"><span>WACC</span><b id="wacc-val">${(wacc * 100).toFixed(1)}%</b></div>
-            <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC"${be.pct != null ? ` class="be" style="--be:${be.pct.toFixed(2)}%"` : ""}>
-            <div class="vp-scale"><span>${rg.min}%</span>${be.wacc ? `<span class="vp-be" style="left:${be.pct.toFixed(2)}%">Break-even ${(be.wacc * 100).toFixed(1)}%</span>` : ""}<span>${rg.max}%</span></div>
-            ${be.pct != null ? `<p class="dim small vp-be-note"><span><i class="be-up"></i>Upside</span><span><i class="be-down"></i>Downside</span></p>` : ""}
+            <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC">
+            <div class="vp-scale"><span>${rg.min}%</span><span>${rg.max}%</span></div>
             <div class="vp-reset"><span class="dim small">Your model: ${(base * 100).toFixed(1)}%</span>
               <span><button class="link-btn" data-action="wacc-implied" ${ctx.s.price ? "" : "disabled"}>Implied return</button><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
             <p class="dim small vp-hint" id="wacc-hint">${(() => { const imp = ctx.wacc != null && ctx.s.price ? impliedWacc(ctx) : null;

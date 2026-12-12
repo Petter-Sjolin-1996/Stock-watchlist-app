@@ -226,8 +226,9 @@
              `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="none" stroke="${color}" stroke-width="1.2"/>` +
              label(xm, ay + 3.5, txt, { weight: 500, size: FS });
       };
-      seg(0, lastA, NAVY, 0, lastA);
-      if (firstFc > 0) seg(lastA, lastF, LIGHT, firstFc, lastF);
+      // arrows in the same grey as the year labels and legend text
+      seg(0, lastA, "var(--muted)", 0, lastA);
+      if (firstFc > 0) seg(lastA, lastF, "var(--muted)", firstFc, lastF);
     }
     return { svg: `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="${h.esc(M.name)}, actual and forecast">${g}</svg>`, notes };
   }

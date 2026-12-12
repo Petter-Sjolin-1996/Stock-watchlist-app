@@ -1,0 +1,13 @@
+{
+  "format": "mr-market-token-lock",
+  "version": 1,
+  "kdf": "PBKDF2-SHA256",
+  "iterations": 600000,
+  "cipher": "AES-256-GCM",
+  "salt": "I+co1TRq+Y/YsDbi0RWK4w==",
+  "iv": "zXp3Sn0CVSXAD7K3",
+  "ciphertext": "UobPvPFpTt/9LDnyYEtn2zPmxhZ3Avicy47QfJ0fLI3maLf+59kk9tseNmvQls8Udeptht0S2TAr/FPkhrG5YoUVrxAueKn8EjXr8qnBVoWWB8bWNNGbx9vPX6jU86gtfglafpZUskQLw9abTA==",
+  "owner": "Petter-Sjolin-1996",
+  "repo": "Stock-watchlist-data",
+  "created": "2026-12-12"
+}

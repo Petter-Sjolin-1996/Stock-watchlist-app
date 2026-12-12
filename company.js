@@ -281,12 +281,16 @@
     ];
     const price = s.price, up0 = price ? res.vps / price - 1 : null, up = up0 != null && Math.abs(up0) < 0.0005 ? 0 : up0;
     const calc = `
-      <div class="vp-row"><span>Equity value</span><b>${h.fmt(res.equity, 0)}</b></div>
-      <div class="vp-row"><span>÷ Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
-      <div class="vp-row vp-total"><span>Value per share</span><b>SEK ${h.fmt(res.vps)}</b></div>
-      <div class="vp-row"><span>Share price${s.priceDate ? `<small>as of ${h.fmtDate(s.priceDate)}</small>` : ""}</span><b>${price != null ? "SEK " + h.fmt(price) : "–"}</b></div>
-      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>`;
-    return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%`, res };
+      <div class="vp-group">
+        <div class="vp-row"><span>Equity value, SEK m</span><b>${h.fmt(res.equity, 0)}</b></div>
+        <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
+        <div class="vp-row vp-total"><span>Value per share, SEK</span><b>${h.fmt(res.vps)}</b></div>
+      </div>
+      <div class="vp-group">
+        <div class="vp-row"><span>Share price, SEK</span><b>${price != null ? h.fmt(price) : "–"}</b></div>
+        <div class="vp-row"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>
+      </div>`;
+    return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%` + (s.priceDate ? ` · Share price as of ${h.fmtDate(s.priceDate)}` : ""), res };
   }
   function valuationCard(ctx) {
     const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);

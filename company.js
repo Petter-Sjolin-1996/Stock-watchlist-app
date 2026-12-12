@@ -213,20 +213,21 @@
     const notes = [];
     if (M.arrows) {
       const lastA = firstFc > 0 ? firstFc - 1 : bars.length - 1, lastF = bars.length - 1;
-      const seg = (i0, i1, color, gapStart, gapEnd) => {
+      // each arrow spans its section's bars (like the line under the heading); the forecast CAGR is measured from the last actual year
+      const seg = (i0, i1, color, from, to) => {
         if (i1 <= i0) return;
         const n = +bars[i1].label - +bars[i0].label, c = cagr(tot[i0], tot[i1], n);
-        const txt = c != null ? `CAGR ${c >= 0 ? "+" : ""}${(c * 100).toFixed(1)}%` : "CAGR n/a";
+        const txt = c != null ? `CAGR ${c >= 0 ? "+" : ""}${(c * 100).toFixed(1)}%` : "n/a";
         if (c == null) notes.push(`CAGR n/a ${bars[i0].label}–${bars[i1].label}: a growth rate cannot be calculated from a negative or zero value`);
-        const ay = t - 46, x1 = xc(i0) + gapStart, x2 = xc(i1) - gapEnd, xm = (x1 + x2) / 2, tw = txt.length * 5.8 + 16;
+        const ay = t - 28, x1 = xc(from) - bw66 / 2, x2 = xc(to) + bw66 / 2, xm = (x1 + x2) / 2, tw = txt.length * 5.8 + 16;
         g += `<line x1="${x1}" x2="${xm - tw / 2 - 6}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<line x1="${xm + tw / 2 + 6}" x2="${x2}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<path d="M${x2 - 6},${ay - 3.5} L${x2},${ay} L${x2 - 6},${ay + 3.5}" fill="none" stroke="${color}" stroke-width="1"/>` +
-             `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="var(--surface)" stroke="${color}" stroke-width="1"/>` +
-             label(xm, ay + 3.5, txt, { weight: 500, fill: color, size: FS });
+             `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="none" stroke="${color}" stroke-width="1.2"/>` +
+             label(xm, ay + 3.5, txt, { weight: 500, size: FS });
       };
-      seg(0, lastA, "var(--ink)", 0, 10);
-      if (firstFc > 0) seg(lastA, lastF, NAVY, 10, 0);
+      seg(0, lastA, NAVY, 0, lastA);
+      if (firstFc > 0) seg(lastA, lastF, LIGHT, firstFc, lastF);
     }
     return { svg: `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="${h.esc(M.name)}, actual and forecast">${g}</svg>`, notes };
   }
@@ -673,5 +674,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.34", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.35", render, updateValuation, impliedWacc, fvaPopup };
 })();

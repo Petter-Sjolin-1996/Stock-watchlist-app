@@ -53,3 +53,4 @@ Upload all changed files in one commit (Add file → Upload files), so GitHub Pa
 - v0.29: reads the historical file format 1.1 (acquired growth and currency in %).
 - v0.30: unlock with a password: Settings encrypts your token with a password you choose (PBKDF2 + AES-GCM) into token-lock.json in this repo; on a new device or in a private window Mr. Market asks for the password instead of the token. Pasting the token still works.
 - v0.31: password for unlocking needs at least 12 characters (was 16).
+- v0.32: simpler Settings: Logged in / Not logged in with Log out and Log in, Change password, and the GitHub connection fields moved under Developer settings (shown when logged in, when no password exists, or with ?dev=1).

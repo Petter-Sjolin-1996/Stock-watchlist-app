@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.31";
+const APP_VERSION="0.32";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -149,7 +149,7 @@ function renderStatus(){
   const el=$("data-status"); if(!el) return;
   const mErr=DS.models==="error"?` <b class="neg">Your models could not be loaded: ${esc(DS.modelsErr)}</b>`:"";
   if(MARKET) el.innerHTML=`Prices and key figures: end of day ${esc(fmtDate(MARKET.asOf))}, from Yahoo Finance (updated every weekday evening).${marketError?` <b class="neg">${esc(marketError)}</b>`:""}${mErr}`;
-  else if(!gh.token&&LOCK) el.innerHTML=`Showing demo data. <button class="link-btn sm" data-unlock>Unlock with your password</button> to load your prices and models.`;
+  else if(!gh.token&&LOCK) el.innerHTML=`Showing demo data. <button class="link-btn sm" data-unlock>Log in</button> to see your prices and models.`;
   else el.innerHTML=marketError?`<b class="neg">${esc(marketError)}</b> Showing demo data.`:"Showing demo data. Connect GitHub under Settings to load real prices.";
 }
 
@@ -372,23 +372,44 @@ async function refreshPrices(){
 }
 $("refresh-btn").onclick=refreshPrices;
 
-/* ---------- settings: GitHub connection ---------- */
-function openSettings(){
+/* ---------- settings: logged in / out, password, and developer settings (the GitHub connection) ----------
+   Developer settings are hidden from ordinary users. They show only when you are logged in, when no
+   password exists yet (the only way in is a token), or in developer mode: open the app with ?dev=1
+   (remembered in this browser; ?dev=0 turns it off). */
+const DEV_KEY="mm-dev";
+try{const q=new URLSearchParams(location.search).get("dev");if(q==="1")localStorage.setItem(DEV_KEY,"1");else if(q==="0")localStorage.removeItem(DEV_KEY)}catch(e){}
+const devMode=()=>{try{return localStorage.getItem(DEV_KEY)==="1"}catch(e){return false}};
+const showDev=()=>!!gh.token||devMode()||(lockChecked&&!LOCK);
+function renderAcct(){
+  const el=$("acct");
+  if(gh.token) el.innerHTML=`<div class="acct"><span class="acct-dot on"></span><div><b>Logged in</b><small>${MARKET?`Your prices and models are loaded. Prices from ${esc(fmtDate(MARKET.asOf))}.`:marketError?`<span class="neg">${esc(marketError)}</span>`:"Loading your data…"}</small></div>
+    <button class="pill danger" id="logout">Log out</button></div>
+    <p class="dim" style="font-size:12.5px;margin:8px 0 0">Log out removes your access from this browser. Your models stay safe in your data repository.</p>`;
+  else el.innerHTML=`<div class="acct"><span class="acct-dot"></span><div><b>Not logged in</b><small>Showing demo data.${LOCK?"":" Paste your access token under Developer settings to connect."}</small></div>
+    ${LOCK?`<button class="pill primary" data-unlock>Log in</button>`:""}</div>`;
+  $("pw-sec").hidden=!gh.token; $("dev-sec").hidden=!showDev(); $("unlock-token").hidden=!devMode();
+}
+function openSettings(advanced){
   $("gh-owner").value=gh.owner; $("gh-repo").value=gh.repo; $("gh-token").value="";
   $("gh-token").placeholder=gh.token?"Saved. Paste a new token to replace it":"github_pat_…";
-  $("gh-remove").hidden=!gh.token; $("gh-err").textContent=""; openDlg("dlg-settings");
-  renderPwSection(); if(!lockChecked) loadLock().then(renderPwSection);
+  $("gh-err").textContent=""; $("adv").open=advanced===true||(lockChecked&&!LOCK&&!gh.token);
+  renderAcct(); renderPwSection(); openDlg("dlg-settings");
+  if(!lockChecked) loadLock().then(()=>{renderAcct();renderPwSection();if(!LOCK&&!gh.token)$("adv").open=true});
 }
-$("settings-btn").onclick=openSettings;
+$("settings-btn").onclick=()=>openSettings();
+$("acct").addEventListener("click",e=>{if(e.target.id==="logout") logOut()});
+function logOut(){
+  gh.token=""; try{localStorage.setItem(GH_KEY,JSON.stringify(gh));localStorage.removeItem(MKT_KEY)}catch(e){}
+  MARKET=null;marketError="";MODEL_INDEX=[];TEMPLATES=new Set();closeAll();renderAll();
+  toast(LOCK?"Logged out. Log in again with your password.":"Logged out. Showing demo data.");
+}
 $("gh-save").onclick=async()=>{
   const owner=$("gh-owner").value.trim(), repo=$("gh-repo").value.trim(), token=$("gh-token").value.trim()||gh.token;
-  if(!owner||!repo||!token){$("gh-err").textContent="Fill in owner, repository and token.";return}
+  if(!owner||!repo||!token){$("gh-err").textContent="Fill in account, repository and token.";return}
   gh={owner,repo,token}; try{localStorage.setItem(GH_KEY,JSON.stringify(gh))}catch(e){}
   $("gh-save").disabled=true; const ok=await loadMarket(false); $("gh-save").disabled=false;
   if(ok){closeAll();toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);loadModels()} else $("gh-err").textContent=marketError;
 };
-$("gh-remove").onclick=()=>{gh.token="";try{localStorage.setItem(GH_KEY,JSON.stringify(gh));localStorage.removeItem(MKT_KEY)}catch(e){}
-  MARKET=null;marketError="";MODEL_INDEX=[];TEMPLATES=new Set();closeAll();renderAll();toast("Token removed. Showing demo data.")};
 
 /* ---------- password unlock ----------
    token-lock.json in this (public) app repo holds the access token encrypted with a password
@@ -423,37 +444,40 @@ async function loadLock(){
 }
 function openUnlock(){
   if(!LOCK){openSettings();return}
-  openDlg("dlg-unlock"); $("unlock-pw").value=""; $("unlock-err").textContent=""; $("unlock-ok").disabled=false;
+  $("unlock-token").hidden=!devMode(); openDlg("dlg-unlock"); $("unlock-pw").value=""; $("unlock-err").textContent=""; $("unlock-ok").disabled=false;
   setTimeout(()=>$("unlock-pw").focus(),50);
 }
 $("unlock-form").onsubmit=async e=>{
   e.preventDefault();
   const pw=$("unlock-pw").value; if(!pw){$("unlock-err").textContent="Type your password.";return}
-  if(!window.crypto||!crypto.subtle){$("unlock-err").textContent="This browser can't decrypt here. Use a token instead.";return}
-  $("unlock-ok").disabled=true; $("unlock-ok").textContent="Unlocking…"; $("unlock-err").textContent="";
+  if(!window.crypto||!crypto.subtle){$("unlock-err").textContent="This browser can't log in with a password. Use a token instead.";return}
+  $("unlock-ok").disabled=true; $("unlock-ok").textContent="Logging in…"; $("unlock-err").textContent="";
   let token="";
   try{token=await decryptToken(LOCK,pw)}catch(err){}
-  $("unlock-ok").disabled=false; $("unlock-ok").textContent="Unlock";
+  $("unlock-ok").disabled=false; $("unlock-ok").textContent="Log in";
   if(!token){$("unlock-err").textContent="Wrong password. Try again.";$("unlock-pw").select();return}
   gh={owner:LOCK.owner||gh.owner,repo:LOCK.repo||gh.repo,token};
   try{localStorage.setItem(GH_KEY,JSON.stringify(gh))}catch(e){}
-  closeAll(); toast("Unlocked. Loading your data…");
+  closeAll(); toast("Logged in. Loading your data…");
   const ok=await loadMarket(false); loadModels();
   if(ok) toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);
 };
-$("unlock-token").onclick=openSettings;
+$("unlock-token").onclick=()=>openSettings(true);
 document.addEventListener("click",e=>{if(e.target.closest("[data-unlock]")){e.preventDefault();openUnlock()}});
 
 function renderPwSection(){
-  $("pw-status").textContent=!lockChecked?"Checking for a password…":
-    LOCK?`A password is set (created ${LOCK.created||"earlier"}). On a new device or in a private window, type it instead of pasting the token. Set a new one below to change it.`:
-    "Set a password so that on a new device or in a private window you only type the password instead of pasting the token.";
-  $("pw-form").hidden=false; $("pw-result").hidden=true; $("pw-new").value=""; $("pw-new2").value=""; $("pw-err").textContent="";
+  $("pw-status").textContent=!lockChecked?"Checking…":
+    LOCK?`Use it to log in on a new device or in a private window. Last changed ${LOCK.created||"earlier"}.`:
+    "Set a password so you can log in on a new device or in a private window without the long access token.";
+  $("pw-open").textContent=LOCK?"Change password":"Set a password"; $("pw-open").hidden=false;
+  $("pw-form").hidden=true; $("pw-result").hidden=true; $("pw-new").value=""; $("pw-new2").value=""; $("pw-err").textContent="";
 }
+$("pw-open").onclick=()=>{$("pw-open").hidden=true;$("pw-form").hidden=false;$("pw-new").focus()};
+$("pw-cancel").onclick=renderPwSection;
 $("pw-make").onclick=async()=>{
   const token=$("gh-token").value.trim()||gh.token, pw=$("pw-new").value, pw2=$("pw-new2").value;
   const err=m=>{$("pw-err").textContent=m};
-  if(!token) return err("Paste your token above first, then set the password.");
+  if(!token) return err("Log in first, then set the password.");
   if(pw.length<12) return err("Use at least 12 characters. A few random words or a long phrase is safest.");
   if(pw!==pw2) return err("The two passwords are not the same.");
   if(!window.crypto||!crypto.subtle) return err("This browser can't encrypt here.");
@@ -463,11 +487,11 @@ $("pw-make").onclick=async()=>{
     if(await decryptToken(lock,pw)!==token) throw new Error("check failed");
     lockJson=JSON.stringify(lock,null,2)+"\n";
   }catch(e){err("Could not encrypt the token: "+(e.message||e));return}
-  finally{$("pw-make").disabled=false;$("pw-make").textContent="Create encrypted token"}
+  finally{$("pw-make").disabled=false;$("pw-make").textContent="Save password"}
   const exists=!!LOCK, base=`https://github.com/${APP_REPO}`;
   const url=exists?`${base}/edit/${APP_BRANCH}/${LOCK_FILE}`:`${base}/new/${APP_BRANCH}?filename=${LOCK_FILE}&value=${encodeURIComponent(lockJson)}`;
   $("pw-form").hidden=true; $("pw-result").hidden=false;
-  $("pw-result").innerHTML=`<p class="pw-ok"><b>Encrypted.</b> Last step: save it in the app repository on GitHub.</p>
+  $("pw-result").innerHTML=`<p class="pw-ok"><b>Almost done.</b> Last step: save the password on GitHub.</p>
     <ol class="pw-steps">${exists?
       `<li>Tap <b>Copy</b>.</li><li>Tap <b>Open GitHub</b>, select all the text in ${LOCK_FILE} and paste over it.</li><li>Tap <b>Commit changes</b>.</li>`:
       `<li>Tap <b>Open GitHub</b>. The file ${LOCK_FILE} is already filled in.</li><li>Tap <b>Commit changes</b>.</li>`}</ol>

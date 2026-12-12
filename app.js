@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.30";
+const APP_VERSION="0.31";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -454,7 +454,7 @@ $("pw-make").onclick=async()=>{
   const token=$("gh-token").value.trim()||gh.token, pw=$("pw-new").value, pw2=$("pw-new2").value;
   const err=m=>{$("pw-err").textContent=m};
   if(!token) return err("Paste your token above first, then set the password.");
-  if(pw.length<16) return err("Use at least 16 characters. Four or more random words work well.");
+  if(pw.length<12) return err("Use at least 12 characters. A few random words or a long phrase is safest.");
   if(pw!==pw2) return err("The two passwords are not the same.");
   if(!window.crypto||!crypto.subtle) return err("This browser can't encrypt here.");
   $("pw-make").disabled=true; $("pw-make").textContent="Encrypting…"; err("");

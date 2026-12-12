@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,600;6..72,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.30">
+<link rel="stylesheet" href="styles.css?v=0.31">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -92,7 +92,7 @@
 
   <div id="view-models" hidden></div>
 
-  <p class="foot"><span id="data-status"></span><br>Version <span id="app-version">0.30</span>. Lists are saved in this browser until list sync is added.</p>
+  <p class="foot"><span id="data-status"></span><br>Version <span id="app-version">0.31</span>. Lists are saved in this browser until list sync is added.</p>
 </div>
 
 <div class="scrim" id="scrim"></div>
@@ -129,7 +129,7 @@
       <input class="field" id="pw-new" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
       <label for="pw-new2" style="margin-top:12px">Repeat password</label>
       <input class="field" id="pw-new2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false">
-      <p class="dim" style="font-size:12.5px;margin:6px 0 0">The encrypted copy of your token is stored in the public app repository, so use a long passphrase: four or more random words, at least 16 characters.</p>
+      <p class="dim" style="font-size:12.5px;margin:6px 0 0">The encrypted copy of your token is stored in the public app repository, so use a long passphrase: at least 12 characters. A few random words or a long phrase is safest.</p>
       <div class="err" id="pw-err"></div>
       <div class="actions"><button class="pill primary" id="pw-make">Create encrypted token</button></div>
     </div>
@@ -175,8 +175,8 @@
 
 <div class="toast" id="toast" role="status"><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
 
-<script src="models.js?v=0.30"></script>
-<script src="company.js?v=0.30"></script>
-<script src="app.js?v=0.30"></script>
+<script src="models.js?v=0.31"></script>
+<script src="company.js?v=0.31"></script>
+<script src="app.js?v=0.31"></script>
 </body>
 </html>

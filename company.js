@@ -637,5 +637,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.30", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.31", render, updateValuation, impliedWacc, fvaPopup };
 })();

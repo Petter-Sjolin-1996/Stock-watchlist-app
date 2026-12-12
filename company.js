@@ -125,6 +125,73 @@
     return bars;
   }
 
+  /* ---------- business areas (revenue and EBITDA only): history from the actuals Segments sheet, forecast from the model ---------- */
+  const SEG_SEC = { sales: "net sales by business area", ebitda: "adjusted ebitda by business area" };
+  function segNames(ctx) {
+    const d = ctx.data;
+    return d && Array.isArray(d.segments) && d.segments.length > 1 && d.sales && d.ebitda ? d.segments : [];
+  }
+  // per year: { label, act: {name: value}, fc: {name: value}, central, split } for one metric
+  function segYears(key, ctx) {
+    const { data, actuals } = ctx, S = actuals && actuals.segments, names = segNames(ctx);
+    if (!names.length) return [];
+    const P = data.periods, { curYear, qIdx } = curYearQuarters(P), L = data.lines;
+    const rows = key === "sales" ? data.sales : data.ebitda;
+    const modelVal = (n, i) => { const r = rows.find(x => x.name === n); return r && r.values[i] != null ? r.values[i] : null; };
+    const histVal = (n, lab) => S ? S.seg(SEG_SEC[key], n, lab) : null;
+    const otherLab = key === "sales" ? "eliminations" : "central costs & eliminations";
+    const otherHist = lab => S ? S.seg(SEG_SEC[key], otherLab, lab) : null;
+    const otherFc = i => key === "sales" ? v0(L.elim, i) : v0(L.central, i);
+    const out = [];
+    if (S) {
+      S.periods.filter(l => /^FY \d{4}$/.test(l)).forEach(l => {
+        const y = l.slice(3); if (curYear && +y >= +curYear) return;
+        const act = {}; let ok = true;
+        names.forEach(n => { const v = histVal(n, l); if (v == null) ok = false; act[n] = v; });
+        if (ok) out.push({ label: y, act, fc: null, other: -(otherHist(l) || 0) });
+      });
+    }
+    if (qIdx.length) {
+      const act = {}, fc = {}; let other = 0, anyA = false, anyF = false;
+      names.forEach(n => { act[n] = 0; fc[n] = 0; });
+      qIdx.forEach(i => {
+        const lab = P[i].label, rep = isRep(P[i]);
+        names.forEach(n => {
+          const h = rep ? histVal(n, lab) : null, v = h != null ? h : modelVal(n, i) || 0;
+          if (rep) { act[n] += v; anyA = true; } else { fc[n] += v; anyF = true; }
+        });
+        const o = rep && otherHist(lab) != null ? otherHist(lab) : otherFc(i); other -= o || 0;
+      });
+      out.push({ label: curYear, act: anyA ? act : null, fc: anyF ? fc : null, other, split: anyA && anyF });
+    }
+    P.forEach((p, i) => {
+      if (p.kind !== "FY" || p.status.toLowerCase() !== "forecast") return;
+      const fc = {}; names.forEach(n => { fc[n] = modelVal(n, i) || 0; });
+      out.push({ label: p.label.replace(/^FY /, ""), act: null, fc, other: -otherFc(i) });
+    });
+    return out;
+  }
+  // one business area: same bar format as the group chart (margin pill = the area's own EBITDA margin)
+  function segSeries(key, ctx, name) {
+    const s = segYears(key, ctx), sales = segYears("sales", ctx);
+    return s.map((x, j) => {
+      const a = x.act ? x.act[name] : null, f = x.fc ? x.fc[name] : null, sx = sales[j];
+      const sv = (sx.act ? sx.act[name] : 0) + (sx.fc ? sx.fc[name] : 0);
+      return { label: x.label, actual: a, forecast: f, split: x.split, sales: sv };
+    });
+  }
+  // all business areas stacked; central costs / eliminations drawn below the zero line
+  function stackSeries(key, ctx) {
+    const names = segNames(ctx), sales = segYears("sales", ctx);
+    return segYears(key, ctx).map((x, j) => {
+      const parts = names.map((n, c) => ({ name: n, v: (x.act ? x.act[n] : 0) + (x.fc ? x.fc[n] : 0), color: SEG_COLORS[c] }));
+      const total = parts.reduce((t, p) => t + p.v, 0) + (x.other || 0);
+      const sx = sales[j], sTot = names.reduce((t, n) => t + (sx.act ? sx.act[n] : 0) + (sx.fc ? sx.fc[n] : 0), 0) + (sx.other || 0);
+      const isAct = !!x.act && !x.fc;
+      return { label: x.label, actual: isAct ? total : null, forecast: isAct ? null : total, parts, other: x.other || 0, sales: sTot, mixed: x.split };
+    });
+  }
+
   /* ROIC, operating definition: EBITA after tax / operating capital (working capital + tangible + intangible assets).
      History from the actuals file; forecast capital rolled forward from the last year-end. */
   function roicSeries(ctx) {
@@ -172,7 +239,9 @@
     const M = METRICS[key], pctMode = !!M.pct, FS = 10; // one font size for totals, years, pills and CAGR labels
     const l = 14, r = 14, t = M.arrows ? 92 : M.bubble ? 90 : 50, b = 34, cw = W - l - r, ch = H - t - b;
     const tot = bars.map(x => (x.actual || 0) + (x.forecast || 0));
-    const hi = Math.max(0, ...tot) * 1.08 || 1, lo = Math.min(0, ...tot) * 1.05;
+    const posTop = bars.map((x, i) => x.parts ? x.parts.reduce((t, p) => t + Math.max(0, p.v), 0) : tot[i]);
+    const negBot = bars.map((x, i) => x.parts ? Math.min(0, x.other) : tot[i]);
+    const hi = Math.max(0, ...posTop) * 1.08 || 1, lo = Math.min(0, ...negBot) * 1.05;
     const negRoom = lo < 0 ? 24 : 0, bottom = H - b - 6 - negRoom;
     const y = v => t + (hi - v) / (hi - lo) * (bottom - t), bw = cw / bars.length, xc = i => l + bw * (i + 0.5);
     const fmtV = v => pctMode ? (v * 100).toFixed(1) + "%" : h.fmt(v, 0);
@@ -193,6 +262,21 @@
     g += `<line x1="${l}" x2="${W - r}" y1="${y(0)}" y2="${y(0)}" stroke="#C9CED6"/>`;
     bars.forEach((x, i) => {
       const a = x.actual || 0, f = x.forecast || 0, total = a + f, w = bw66, x0 = xc(i) - w / 2;
+      if (x.parts) {
+        let run = 0;
+        x.parts.forEach(p => {
+          g += `<rect x="${x0}" y="${y(run + p.v)}" width="${w}" height="${Math.max(0, y(run) - y(run + p.v))}" fill="${p.color}"><title>${x.label} ${h.esc(p.name)}: ${fmtV(p.v)}</title></rect>`;
+          run += p.v;
+        });
+        if (x.other < 0) g += `<rect x="${x0}" y="${y(0)}" width="${w}" height="${Math.max(1, y(x.other) - y(0))}" fill="${GREY}"><title>${x.label} central costs and eliminations: ${fmtV(x.other)}</title></rect>`;
+        g += label(xc(i), y(posTop[i]) - 7, fmtV(total), { size: FS });
+        if (M.bubble && x.sales) {
+          const txt = (total / x.sales * 100).toFixed(1) + "%", by = t - 28, isAct = x.actual != null && x.forecast == null;
+          g += `<rect x="${xc(i) - w / 2}" y="${by - 12}" width="${w}" height="18" rx="9" fill="none" stroke="${isAct ? NAVY : LIGHT}" stroke-width="1.2"/>` + label(xc(i), by + 0.5, txt, { size: FS });
+        }
+        g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)", size: FS });
+        return;
+      }
       if (x.split && a >= 0 && f >= 0) {
         g += `<rect x="${x0}" y="${y(a)}" width="${w}" height="${Math.max(0, y(0) - y(a))}" fill="${NAVY}"><title>${x.label} reported: ${fmtV(a)}</title></rect>`;
         g += `<rect x="${x0}" y="${y(total)}" width="${w}" height="${Math.max(0, y(a) - y(total))}" fill="${LIGHT}"><title>${x.label} your forecast: ${fmtV(f)}</title></rect>`;
@@ -239,20 +323,30 @@
   function buildKeyChart(ctx) {
     const { data, result, actuals, h } = ctx, key = ctx.metric || "sales", M = METRICS[key];
     if (!actuals && !(data && result)) return "";
-    const bars = seriesFor(key, ctx).filter(x => x.actual != null || x.forecast != null);
+    const names = SEG_SEC[key] ? segNames(ctx) : [], mode = ctx.unitStyle || "pick";
+    let unit = names.length ? (ctx.unit || "group") : "group";
+    if (unit !== "group" && unit !== "split" && !names.includes(unit)) unit = "group";
+    const src = unit === "split" ? stackSeries(key, ctx) : unit !== "group" ? segSeries(key, ctx, unit) : seriesFor(key, ctx);
+    const bars = src.filter(x => x.actual != null || x.forecast != null);
+    const unitOpts = mode === "split" ? [["group", "Group total"], ["split", "By business area"]] : [["group", "Group"], ...names.map(n => [n, n])];
+    const unitRow = names.length ? `<div class="kc-units" role="group" aria-label="Choose business area">${unitOpts.map(([v, t2]) =>
+      `<button data-action="unit" data-unit="${h.esc(v)}" aria-pressed="${v === unit}">${h.esc(t2)}</button>`).join("")}</div>` : "";
     const tabs = Object.entries(METRICS).map(([k2, m]) => `<button data-action="metric" data-metric="${k2}" aria-pressed="${k2 === key}">${m.name}</button>`).join("");
     const split = bars.find(x => x.split);
-    const legend = `<span><i style="background:${NAVY}"></i>Actual</span><span><i style="background:${LIGHT}"></i>Your forecast</span>` +
+    const legend = unit === "split" ? names.map((n, c) => `<span><i style="background:${SEG_COLORS[c]}"></i>${h.esc(n)}</span>`).join("") +
+      `<span><i style="background:${GREY}"></i>${key === "sales" ? "Eliminations" : "Central costs"}</span>` + (M.pill ? `<span><i class="pill">X%</i>Group ${M.pill}</span>` : "") :
+      `<span><i style="background:${NAVY}"></i>Actual</span><span><i style="background:${LIGHT}"></i>Your forecast</span>` +
       (split ? `<span><i class="split"></i>Reported + your forecast</span>` : "") +
       (M.pill && bars.length ? `<span><i class="pill">${M.bubble === "eps" ? "X.XX" : "X%"}</i>${M.pill}</span>` : "");
     let body, notes = [];
     if (bars.length) { const kc = keyChart(bars, key, h); body = `<div class="kc-scroll">${kc.svg}</div>`; notes = kc.notes; }
     else body = `<p class="dim kc-empty">${key === "roic" ? "ROIC needs historical balance sheet data for this company" : "No data to show yet"}</p>`;
-    const foot = [...NOTES[key], ...(M.oneoff && bars.some(x => x.oneoff) ? ["* Includes one-offs (restructuring)"] : []), ...notes,
+    const foot = [...(unit === "group" ? NOTES[key] : [`Business areas as reported from 2024${unit === "split" ? "; bar total = group " + M.name : ""}`, "Forecast: business area figures from your model"]), ...(M.oneoff && bars.some(x => x.oneoff) ? ["* Includes one-offs (restructuring)"] : []), ...notes,
                   ...(actuals ? [] : ["No historical data yet for this company"])];
     return `<section class="card cp-chart kc">
       <div class="kc-title"><h2>Key financials</h2><span class="unit">${M.pct ? "%" : "SEK m"}</span></div>
       <div class="kc-bar"><div class="seg kc-tabs" role="group" aria-label="Choose metric">${tabs}</div><div class="legend kc-legend">${legend}</div></div>
+      ${unitRow}
       ${body}
       <ul class="kc-notes">${foot.map(n => `<li>${h.esc(n)}</li>`).join("")}</ul>
     </section>`;

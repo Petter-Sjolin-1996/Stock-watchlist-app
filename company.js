@@ -17,7 +17,22 @@
   const NAVY = "#13307A", LIGHT = "#8FB6E8", GREY = "#B4BAC4", ACT_BG = "#F3F4F6";
   const W = 780, H = 340;
   const label = (x, y, txt, o = {}) =>
-    `<text x="${x}" y="${y}" text-anchor="${o.anchor || "middle"}" font-size="${o.size || 12}" font-weight="${o.weight || 400}" fill="${o.fill || "var(--ink)"}"${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${txt}</text>`;
+    `<text x="${x}" y="${y}" text-anchor="${o.anchor || "middle"}" font-size="${o.size || 12}" font-weight="${o.weight || 400}" fill="${o.fill || "var(--ink)"}"${o.ls ? ` letter-spacing="${o.ls}"` : ""}${o.title ? ` class="has-tip"` : ""}>${o.title ? `<title>${o.title}</title>` : ""}${txt}</text>`;
+
+  /* companies with their own fiscal year (Nvidia's ends in late January): every label is a calendar year or quarter,
+     and the company's own period shows on hover, e.g. 2026 → "Nvidia FY2027 (Feb 2026 – Jan 2027)" */
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function fiscalNote(fi, lab) {
+    if (!fi) return "";
+    const lag = fi.lag || 0, off = fi.fyOffset || 0, span = (y, a, b) => Math.floor(a / 12) === Math.floor(b / 12)
+      ? `${MON[a % 12]}–${MON[b % 12]} ${y + Math.floor(b / 12)}` : `${MON[a % 12]} ${y + Math.floor(a / 12)} – ${MON[b % 12]} ${y + Math.floor(b / 12)}`;
+    let m = /^(?:FY )?(\d{4})[AEF]?$/.exec(String(lab).trim());
+    if (m) { const y = +m[1]; return `${fi.name} FY${y + off} (${span(y, lag, lag + 11)})`; }
+    m = /^Q([1-4]) (\d{4})$/.exec(String(lab).trim());
+    if (m) { const q = +m[1], y = +m[2], a = (q - 1) * 3 + lag; return `${fi.name} Q${q} FY${y + off} (${span(y, a, a + 2)})`; }
+    return "";
+  }
+  const fiscalFoot = fi => fi ? `Calendar years. ${fi.name}'s fiscal year ends ${fi.lag === 1 ? "in late January" : `${fi.lag} months later`}: hover a year to see ${fi.name}'s own period` : "";
 
   /* waterfall from cash flows to equity value (same look as the key chart) */
   // very thin line from one waterfall box to the next, at the running total, so ups and downs are easy to follow
@@ -47,7 +62,7 @@
     sales: { name: "Revenue", a: "net sales", q: "net sales", arrows: true },
     ebitda: { name: "EBITDA", a: "adjusted ebitda", q: "adjusted ebitda", bubble: "margin", pill: "EBITDA margin" },
     ebit: { name: "EBIT", a: "ebit", q: "ebit", bubble: "margin", pill: "EBIT margin", oneoff: true },
-    ni: { name: "Net income", a: "net income", q: "net income", bubble: "eps", pill: "EPS, SEK", oneoff: true },
+    ni: { name: "Net income", a: "net income", q: "net income", bubble: "eps", pill: "EPS, {cur}", oneoff: true },
     fcf: { name: "Free cash flow", a: "free cash flow, mr. market definition", q: "free cash flow, mr. market definition", qAlt: "free cash flow, reported", arrows: true },
     roic: { name: "ROIC", pct: true }
   };
@@ -127,6 +142,10 @@
 
   /* ---------- business areas (revenue and EBITDA only): history from the actuals Segments sheet, forecast from the model ---------- */
   const SEG_SEC = { sales: "net sales by business area", ebitda: "adjusted ebitda by business area" };
+  // EBITDA per business area only when the model has an EBITDA row for every area (Nvidia: group EBITDA only)
+  const ebitdaByArea = ctx => { const d = ctx.data; return !!(d && d.ebitda && segNames(ctx).every(n => d.ebitda.some(e => e.name === n))); };
+  // long area names on the buttons become initials, the full name shows on hover ("AI Clouds, Industrial & Enterprise" → "ACIE")
+  const shortName = n => n.length <= 20 ? n : n.split(/[\s,&]+/).filter(w => /^[A-Z]/.test(w)).map(w => w[0]).join("");
   function segNames(ctx) {
     const d = ctx.data;
     return d && Array.isArray(d.segments) && d.segments.length > 1 && d.sales && d.ebitda ? d.segments : [];
@@ -144,11 +163,11 @@
     const otherFc = i => key === "sales" ? v0(L.elim, i) : v0(L.central, i);
     const out = [];
     if (S) {
-      S.periods.filter(l => /^FY \d{4}$/.test(l)).forEach(l => {
-        const y = l.slice(3); if (curYear && +y >= +curYear) return;
-        const act = {}; let ok = true;
-        names.forEach(n => { const v = histVal(n, l); if (v == null) ok = false; act[n] = v; });
-        if (ok) out.push({ label: y, act, fc: null, other: -(otherHist(l) || 0) });
+      S.periods.filter(l => /^(FY )?\d{4}$/.test(l)).forEach(l => {
+        const y = l.replace(/^FY /, ""); if (curYear && +y >= +curYear) return;
+        const act = {}; let any = false;
+        names.forEach(n => { const v = histVal(n, l); if (v != null) any = true; act[n] = v; });
+        if (any) out.push({ label: y, act, fc: null, other: -(otherHist(l) || 0) });
       });
     }
     if (qIdx.length) {
@@ -223,7 +242,7 @@
 
   function cagr(a, b, n) { return a > 0 && b > 0 && n > 0 ? Math.pow(b / a, 1 / n) - 1 : null; }
 
-  function keyChart(bars, key, h) {
+  function keyChart(bars, key, h, fi) {
     const M = METRICS[key], pctMode = !!M.pct, FS = 10; // one font size for totals, years, pills and CAGR labels
     const l = 14, r = 14, t = M.arrows ? 92 : M.bubble ? 90 : 50, b = 34, cw = W - l - r, ch = H - t - b;
     const tot = bars.map(x => (x.actual || 0) + (x.forecast || 0));
@@ -265,7 +284,7 @@
                label(xc(i), by + 0.5, txt, { size: FS });
         }
       }
-      g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)", size: FS });
+      g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)", size: FS, title: h.esc(fiscalNote(fi, x.label)) });
     });
     // CAGR arrows: thin, separated, line broken around the label
     const notes = [];
@@ -295,26 +314,29 @@
     const { data, result, actuals, h } = ctx, key = ctx.metric || "sales", M = METRICS[key];
     if (!actuals && !(data && result)) return "";
     // business area buttons: shown whenever the model has business areas; only Revenue and EBITDA have per-area figures
-    const names = segNames(ctx), segOk = !!SEG_SEC[key];
+    const names = segNames(ctx), segOk = !!SEG_SEC[key] && (key !== "ebitda" || ebitdaByArea(ctx));
+    const cur = ctx.cur || "SEK";
     let unit = names.length ? (ctx.unit || "group") : "group";
     if (unit !== "group" && !names.includes(unit)) unit = "group";
     const shown = segOk ? unit : "group";
     const src = shown !== "group" ? segSeries(key, ctx, shown) : seriesFor(key, ctx);
     const bars = src.filter(x => x.actual != null || x.forecast != null);
-    const unitRow = names.length ? `<div class="kc-units" role="group" aria-label="Choose business area"${segOk ? "" : ` title="Business area figures are available for Revenue and EBITDA"`}>${[["group", "Group"], ...names.map(n => [n, n])].map(([v, t2]) =>
-      `<button data-action="unit" data-unit="${h.esc(v)}" aria-pressed="${v === shown}"${segOk ? "" : " disabled"}>${h.esc(t2)}</button>`).join("")}</div>` : "";
+    const segTip = ebitdaByArea(ctx) ? "Business area figures are available for Revenue and EBITDA" : "Business area figures are available for Revenue";
+    const unitRow = names.length ? `<div class="kc-units" role="group" aria-label="Choose business area"${segOk ? "" : ` title="${segTip}"`}>${[["group", "Group"], ...names.map(n => [n, shortName(n)])].map(([v, t2]) =>
+      `<button data-action="unit" data-unit="${h.esc(v)}" aria-pressed="${v === shown}"${segOk ? "" : " disabled"}${t2 !== v && v !== "group" ? ` title="${h.esc(v)}"` : ""}>${h.esc(t2)}</button>`).join("")}</div>` : "";
     const tabs = Object.entries(METRICS).map(([k2, m]) => `<button data-action="metric" data-metric="${k2}" aria-pressed="${k2 === key}">${m.name}</button>`).join("");
     const split = bars.find(x => x.split);
     const legend = `<span><i style="background:${NAVY}"></i>Actual</span><span><i style="background:${LIGHT}"></i>Your forecast</span>` +
       (split ? `<span><i class="split"></i>Reported + your forecast</span>` : "") +
-      (M.pill && bars.length ? `<span><i class="pill">${M.bubble === "eps" ? "X.XX" : "X%"}</i>${M.pill}</span>` : "");
+      (M.pill && bars.length ? `<span><i class="pill">${M.bubble === "eps" ? "X.XX" : "X%"}</i>${M.pill.replace("{cur}", h.esc(cur))}</span>` : "");
     let body, notes = [];
-    if (bars.length) { const kc = keyChart(bars, key, h); body = `<div class="kc-scroll">${kc.svg}</div>`; notes = kc.notes; }
+    if (bars.length) { const kc = keyChart(bars, key, h, ctx.fiscal); body = `<div class="kc-scroll">${kc.svg}</div>`; notes = kc.notes; }
     else body = `<p class="dim kc-empty">${key === "roic" ? "ROIC needs historical balance sheet data for this company" : "No data to show yet"}</p>`;
-    const foot = [...(shown === "group" ? NOTES[key] : [`${shown}: as reported from 2024, when segment reporting started`, "Forecast: business area figures from your model"]), ...(M.oneoff && bars.some(x => x.oneoff) ? ["* Includes one-offs (restructuring)"] : []), ...notes,
-                  ...(actuals ? [] : ["No historical data yet for this company"])];
+    const firstAct = (bars.find(x => x.actual != null) || {}).label;
+    const foot = [...(shown === "group" ? NOTES[key] : [`${shown}: as reported${firstAct ? ` from ${firstAct}` : ""}`, "Forecast: business area figures from your model"]), ...(M.oneoff && bars.some(x => x.oneoff) ? ["* Includes one-offs (restructuring)"] : []), ...notes,
+                  ...(actuals ? [] : ["No historical data yet for this company"]), ...(ctx.fiscal ? [fiscalFoot(ctx.fiscal)] : [])];
     return `<section class="card cp-chart kc">
-      <div class="kc-title"><h2>Key financials</h2><span class="unit">${M.pct ? "%" : "SEK m"}</span>${unitRow}</div>
+      <div class="kc-title"><h2>Key financials</h2><span class="unit">${M.pct ? "%" : h.esc(cur) + " m"}</span>${unitRow}</div>
       <div class="kc-bar"><div class="seg kc-tabs" role="group" aria-label="Choose metric">${tabs}</div><div class="legend kc-legend">${legend}</div></div>
       ${body}
       <ul class="kc-notes">${foot.map(n => `<li>${h.esc(n)}</li>`).join("")}</ul>
@@ -328,7 +350,7 @@
     return { min: Math.max(4, Math.ceil((g + 0.005) * 1000) / 10), max: 16 };
   }
   function valuationParts(ctx, wacc) {
-    const { data, h, s } = ctx;
+    const { data, h, s } = ctx, cur = h.esc(ctx.cur || "SEK");
     const res = MMModels.computeValuation(withWacc(data, wacc));
     const fy = data.periods.filter(p => p.kind === "FY"), lastY = fy.length ? fy[fy.length - 1].label.slice(-2) : "";
     const fcP = data.periods.filter(p => String(p.status).toLowerCase() === "forecast");
@@ -337,20 +359,21 @@
       { label: `Cash flows\n${firstY}–${lastY}`, value: res.sumPv },
       { label: "Terminal\nvalue", value: res.pvTv },
       { label: "Enterprise\nvalue", value: res.ev, total: true },
-      { label: "Net\ndebt", value: -res.netDebt },
+      { label: res.netDebt < 0 ? "Net\ncash" : "Net\ndebt", value: -res.netDebt },
       { label: "Lease\nliabilities", value: -res.leases },
       { label: "Earn-outs\n& options", value: -res.other },
+      { label: "Equity\ninvestments", value: res.investments || 0 },
       { label: "Equity\nvalue", value: res.equity, total: true }
-    ];
+    ].filter(x => x.total || Math.abs(x.value) >= 0.5);   // items the company doesn't have (e.g. Nvidia's leases) are left out
     const price = s.price, up0 = price ? res.vps / price - 1 : null, up = up0 != null && Math.abs(up0) < 0.0005 ? 0 : up0;
     const calc = `
       <div class="vp-group">
-        <div class="vp-row"><span>Equity value, SEK m</span><b>${h.fmt(res.equity, 0)}</b></div>
-        <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
-        <div class="vp-row vp-total"><span>Value per share, SEK</span><b>${h.fmt(res.vps)}</b></div>
+        <div class="vp-row"><span>Equity value, ${cur} m</span><b>${h.fmt(res.equity, 0)}</b></div>
+        <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares, data.inputs.shares >= 1000 ? 0 : 2)}</b></div>
+        <div class="vp-row vp-total"><span>Value per share, ${cur}</span><b>${h.fmt(res.vps)}</b></div>
       </div>
       <div class="vp-group">
-        <div class="vp-row"><span>Share price, SEK</span><b>${price != null ? h.fmt(price) : "–"}</b></div>
+        <div class="vp-row"><span>Share price, ${cur}</span><b>${price != null ? h.fmt(price) : "–"}</b></div>
         <div class="vp-row"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>
       </div>`;
     return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%` + (s.priceDate ? ` · Share price as of ${h.fmtDate(s.priceDate)}` : ""), res };
@@ -358,10 +381,10 @@
   // two views, switched at the top of the card: "Value per share" (WACC slider, what-if) and
   // "Implied return" (fixed: the discount rate at which your value equals today's share price)
   function valuationCard(ctx) {
-    const { data, h, s } = ctx, mode = ctx.valMode === "return" ? "return" : "value";
+    const { data, h, s } = ctx, mode = ctx.valMode === "return" ? "return" : "value", cur = h.esc(ctx.cur || "SEK");
     const toggle = `<div class="seg vc-toggle" role="group" aria-label="Show">${[["value", "Value per share"], ["return", "Implied return"]]
       .map(([m, t]) => `<button data-action="val-mode" data-mode="${m}" aria-pressed="${m === mode}">${t}</button>`).join("")}</div>`;
-    const head = `<div class="kc-title vc-head"><h2>Your valuation</h2><span class="unit">SEK m</span>${toggle}</div>`;
+    const head = `<div class="kc-title vc-head"><h2>Your valuation</h2><span class="unit">${cur} m</span>${toggle}</div>`;
     if (mode === "return") {
       const imp = impliedWacc(ctx);
       if (!imp.wacc) return `<section class="card cp-chart kc" id="valuation-card">${head}
@@ -372,9 +395,9 @@
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li>Present values at the implied return of ${(imp.wacc * 100).toFixed(1)}%${s.priceDate ? ` · Share price as of ${h.esc(h.fmtDate(s.priceDate))}` : ""}</li></ul></div>
         <aside class="vc-panel">
           <div class="vp-group">
-            <div class="vp-row"><span>Share price, SEK</span><b>${h.fmt(s.price)}</b></div>
-            <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
-            <div class="vp-row vp-total"><span>Market value, SEK m</span><b>${h.fmt(mcap, 0)}</b></div>
+            <div class="vp-row"><span>Share price, ${cur}</span><b>${h.fmt(s.price)}</b></div>
+            <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares, data.inputs.shares >= 1000 ? 0 : 2)}</b></div>
+            <div class="vp-row vp-total"><span>Market value, ${cur} m</span><b>${h.fmt(mcap, 0)}</b></div>
           </div>
           <div class="vp-wacc">
             <div class="vp-row"><span>Implied annual return</span><b>${(imp.wacc * 100).toFixed(1)}%</b></div>
@@ -464,6 +487,8 @@
     let fcfF = null;
     try { fcfF = MMModels.computeValuation(data).fcf[i]; } catch (e) { fcfF = null; }
     const cash = [{ name: "Group", f: fcfF, a: A.quarterly.value("free cash flow, mr. market definition", Q), total: true }];
+    const keep = g => g.filter(r => r.total || r.f != null || r.a != null);
+    ebitda.splice(0, ebitda.length, ...keep(ebitda)); margin.splice(0, margin.length, ...keep(margin));
     const dev = r => r.f == null || r.a == null ? null : r.pp ? (r.a - r.f) * 100 : r.f > 0 ? r.a / r.f - 1 : null;
     [sales, ebitda, margin, cash].forEach(g => g.forEach(r => { r.d = dev(r); }));
     return { sales, ebitda, margin, cash };
@@ -630,7 +655,7 @@
     if (!sel) return "";
     const v = sel.version, up = h.fmtDate(String(v.uploadedAt).slice(0, 10));
     return `<section class="card cp-chart kc" id="fva">
-      <div class="kc-title"><h2>${h.esc(sel.quarter)} report vs your forecast</h2><span class="unit">SEK m</span></div>
+      <div class="kc-title"><h2>${h.esc(sel.quarter)} report vs your forecast</h2><span class="unit">${h.esc(ctx.cur || "SEK")} m</span></div>
       <div class="kc-bar"><p class="fva-src">Your forecast is from the model you uploaded ${up} (based on ${h.esc(v.basis || "–")}). ${h.esc(s.name)} reported${sel.reportDate ? " on " + h.fmtDate(sel.reportDate) : ""}.</p>${fvaLegend()}</div>
       ${fvaBody(sel, ctx)}
       <ul class="kc-notes"><li>Shown here until you upload a model based on ${h.esc(sel.quarter)}, then in Model history</li><li>Actual: adjusted EBITDA excluding one-offs. In line: within ±2%, or ±0.5 pp for margins</li></ul>
@@ -666,7 +691,7 @@
   function assumptionsCard(ctx) {
     const { data, result, actuals, h, s } = ctx, A = actuals && actuals.annual, Q = actuals && actuals.quarterly;
     const P = data.periods, L = data.lines, { curYear, qIdx } = curYearQuarters(P);
-    const pctf = v => (v * 100).toFixed(1) + "%", open = ctx.assumpOpen || {}, names = segNames(ctx);
+    const pctf = v => (v * 100).toFixed(1) + "%", open = ctx.assumpOpen || {}, names = segNames(ctx), cur = h.esc(ctx.cur || "SEK"), eByArea = ebitdaByArea(ctx);
     // one column per year: { y, kind: "A" | "E" | "F", i (model FY index for F) }
     const byLabel = {};
     const add = (key, fld) => seriesFor(key, ctx).forEach(x => { const c = byLabel[x.label] = byLabel[x.label] || { y: x.label }; c[fld] = x.actual == null && x.forecast == null ? null : (x.actual || 0) + (x.forecast || 0); c.split = c.split || x.split; c.hasA = c.hasA || x.actual != null; });
@@ -693,7 +718,8 @@
     // business areas per year (history from the Segments sheet, from 2024)
     const seg = { sales: {}, ebitda: {} };
     if (names.length) ["sales", "ebitda"].forEach(k => segYears(k, ctx).forEach(x => {
-      const o = {}; names.forEach(n => { o[n] = (x.act ? x.act[n] || 0 : 0) + (x.fc ? x.fc[n] || 0 : 0); }); o._other = x.other; seg[k][x.label] = o;
+      const o = {}; names.forEach(n => { const a = x.act ? x.act[n] : null, f = x.fc ? x.fc[n] : null; o[n] = a == null && f == null ? null : (a || 0) + (f || 0); });
+      o._other = x.other; seg[k][x.label] = o;
     }));
     const sv = (k, n, y) => seg[k][y] ? seg[k][y][n] : null;
     // the current-year column is outdated once a later quarter than the model's basis has been reported
@@ -705,25 +731,31 @@
     const row = (lab, f, fmt, cls) => [lab, cols.map(c => cell(c, f(c), fmt)), cls || ""];
     const tog = (grp, lab) => names.length
       ? `<button class="as-tog" data-action="assump-open" data-grp="${grp}" aria-expanded="${!!open[grp]}">${lab}<span class="chev" aria-hidden="true"></span></button>` : lab;
+    // long area names (AI Clouds, Industrial & Enterprise) shown as initials with the full name on hover, as on the chart buttons
+    const areaLab = n => (shortName(n) === n ? h.esc(n) : `<span class="has-tip" title="${h.esc(n)}">${h.esc(shortName(n))}</span>`) + `, ${cur} m`;
     const rows = [];
-    rows.push(row(tog("sales", "Net sales, SEK m"), c => c.sales, n0, "strong"));
+    rows.push(row(tog("sales", `Net sales, ${cur} m`), c => c.sales, n0, "strong"));
     if (names.length && open.sales) {
       names.forEach(n => {
-        rows.push(row(h.esc(n) + ", SEK m", c => sv("sales", n, c.y), n0, "sub"));
+        rows.push(row(areaLab(n), c => sv("sales", n, c.y), n0, "sub"));
         rows.push(row("Growth", c => { const a = sv("sales", n, c.y), b = sv("sales", n, String(+c.y - 1)); return a != null && b ? a / b - 1 : null; }, pctf, "sub2"));
       });
-      if (cols.some(c => Math.abs((seg.sales[c.y] || {})._other || 0) >= 0.5)) rows.push(row("Eliminations, SEK m", c => seg.sales[c.y] ? seg.sales[c.y]._other : null, m0, "sub"));
+      if (cols.some(c => Math.abs((seg.sales[c.y] || {})._other || 0) >= 0.5)) rows.push(row(`Eliminations, ${cur} m`, c => seg.sales[c.y] ? seg.sales[c.y]._other : null, m0, "sub"));
     }
     rows.push(row("Sales growth", c => { const b = prevSales(c); return c.sales != null && b ? c.sales / b - 1 : null; }, pctf));
-    if (names.length) {
-      rows.push(row(tog("ebitda", "EBITDA, SEK m"), c => c.ebitda, n0, "strong"));
+    if (names.length && eByArea) {
+      rows.push(row(tog("ebitda", `EBITDA, ${cur} m`), c => c.ebitda, n0, "strong"));
       if (open.ebitda) {
         names.forEach(n => {
-          rows.push(row(h.esc(n) + ", SEK m", c => sv("ebitda", n, c.y), n0, "sub"));
+          rows.push(row(areaLab(n), c => sv("ebitda", n, c.y), n0, "sub"));
           rows.push(row("Margin", c => { const e = sv("ebitda", n, c.y), x = sv("sales", n, c.y); return e != null && x ? e / x : null; }, pctf, "sub2"));
         });
-        if (cols.some(c => Math.abs((seg.ebitda[c.y] || {})._other || 0) >= 0.5)) rows.push(row("Central costs, SEK m", c => seg.ebitda[c.y] ? seg.ebitda[c.y]._other : null, m0, "sub"));
+        if (cols.some(c => Math.abs((seg.ebitda[c.y] || {})._other || 0) >= 0.5)) rows.push(row(`Central costs, ${cur} m`, c => seg.ebitda[c.y] ? seg.ebitda[c.y]._other : null, m0, "sub"));
       }
+      rows.push(row("EBITDA margin", c => c.sales ? c.ebitda / c.sales : null, pctf));
+    } else if (names.length) {
+      // business areas without their own EBITDA (Nvidia reports profit for the group only)
+      rows.push(row(`EBITDA, ${cur} m`, c => c.ebitda, n0, "strong"));
       rows.push(row("EBITDA margin", c => c.sales ? c.ebitda / c.sales : null, pctf));
     } else {
       rows.push(row("EBITDA margin", c => c.sales ? c.ebitda / c.sales : null, pctf, "strong"));
@@ -731,16 +763,31 @@
     rows.push(row("EBIT margin", c => c.sales ? c.ebit / c.sales : null, pctf));
     rows.push(row("Capex % of sales", c => c.sales && c.capex != null ? c.capex / c.sales : null, pctf));
     rows.push(row("Tax rate", c => c.tax, pctf));
-    rows.push(row("Free cash flow, SEK m", c => c.fcf, n0, "strong"));
+    rows.push(row(`Free cash flow, ${cur} m`, c => c.fcf, n0, "strong"));
     const inp = data.inputs, tv = String(inp.method || "").toLowerCase() === "terminal growth" ? `terminal growth ${pctf(inp.growth)}` : `exit multiple ${h.fmt(inp.multiple, 1)}x EV/EBITDA`;
     const qName = i => P[i].label.slice(0, 2);
     const eNote = curYear && repQ.length && fcQ.length ? `${curYear}E = ${repQ.length > 1 ? qName(repQ[0]) + "–" + qName(repQ[repQ.length - 1]) : qName(repQ[0])} reported + your ${fcQ.length > 1 ? qName(fcQ[0]) + "–" + qName(fcQ[fcQ.length - 1]) : qName(fcQ[0])} forecast.` : "";
     const notes = ["A = actual, E = estimate, F = your forecast.", eNote, "Actual EBITDA is adjusted (excluding one-offs)."].filter(Boolean);
-    if (names.length) { const firstSeg = Object.keys(seg.sales).sort()[0]; if (firstSeg) notes.push(`Business areas from ${firstSeg}.`); }
-    const hdr = c => { const od = outdated(c);
-      return `<th class="${od ? "outdated " : ""}${c.kind === "A" ? "act" : ""}${c.kind === "E" ? " est" : ""}">${h.esc(c.y + c.kind)}${od ? `<small>Outdated · actuals reported ${h.esc(h.fmtDate(lr.date).replace(/ \d{4}$/, ""))}</small>` : ""}</th>`; };
+    if (names.length) {
+      // first reported year per business area (Hexatronic: all from 2024; Nvidia: Edge Computing from 2021, the rest from 2024)
+      const first = n => Object.keys(seg.sales).sort().find(y => seg.sales[y][n] != null && cols.some(c => c.y === y && c.kind === "A"));
+      const fy = names.map(first), byYear = {};
+      names.forEach((n, j) => { if (fy[j]) (byYear[fy[j]] = byYear[fy[j]] || []).push(h.esc(n)); });
+      const ys = Object.keys(byYear).sort();
+      if (ys.length === 1) notes.push(`Business areas from ${ys[0]}.`);
+      else if (ys.length > 1) {
+        const main = ys.reduce((a, b) => byYear[b].length > byYear[a].length ? b : a);
+        notes.push(`Business areas from ${main} (${ys.filter(y => y !== main).map(y => `${byYear[y].join(", ")} from ${y}`).join(", ")}).`);
+      }
+      if (!eByArea) notes.push("EBITDA for the group only.");
+    }
+    if (ctx.fiscal) notes.push(fiscalFoot(ctx.fiscal) + ".");
+    // six-digit figures (Nvidia, USD m) need tighter cells so all years fit the card
+    const dense = cols.some(c => Math.abs(c.sales || 0) >= 100000);
+    const hdr = c => { const od = outdated(c), fn = fiscalNote(ctx.fiscal, c.y);
+      return `<th class="${od ? "outdated " : ""}${c.kind === "A" ? "act" : ""}${c.kind === "E" ? " est" : ""}${fn ? " has-tip" : ""}"${fn ? ` title="${h.esc(fn)}"` : ""}>${h.esc(c.y + c.kind)}${od ? `<small>Outdated · actuals reported ${h.esc(h.fmtDate(lr.date).replace(/ \d{4}$/, ""))}</small>` : ""}</th>`; };
     return `<section class="card cp-chart"><h2>Key assumptions</h2><p class="sub">From your model. WACC ${pctf(inp.wacc)}, ${tv}.</p>
-        <div class="tbl-scroll"><table class="assump"><thead><tr><th>SEK m / %</th>${cols.map(hdr).join("")}</tr></thead>
+        <div class="tbl-scroll"><table class="assump${dense ? " dense" : ""}"><thead><tr><th>${cur} m / %</th>${cols.map(hdr).join("")}</tr></thead>
         <tbody>${rows.map(([lab, cells, cls]) => `<tr class="${cls}"><th>${lab}</th>${cells.join("")}</tr>`).join("")}</tbody></table></div>
         <p class="as-note">${notes.join(" ")}</p></section>`;
   }
@@ -769,9 +816,9 @@
       <div class="cp-title">${h.flag(s.country)}<div><h1>${h.esc(s.name)}</h1><small>${h.esc(s.ticker)}${nextRep ? " · " + nextRep : ""}</small></div></div>
     </div>
     <div class="cp-stats">
-      <div class="stat"><small>Your implied value</small><b>${latest ? nf(latest.valuePerShare) : "–"}</b><span class="dim">${latest ? (latest.applied ? `incl. ${h.esc(latest.basis)} actuals` : "SEK per share") : loadingModels ? "loading…" : modelsFailed ? "could not load" : "no model yet"}</span></div>
+      <div class="stat"><small>Your implied value</small><b>${latest ? nf(latest.valuePerShare) : "–"}</b><span class="dim">${latest ? (latest.applied ? `incl. ${h.esc(latest.basis)} actuals` : `${h.esc(ctx.cur || "SEK")} per share`) : loadingModels ? "loading…" : modelsFailed ? "could not load" : "no model yet"}</span></div>
       <div class="stat"><small>Latest share price</small><b>${s.price != null ? h.fmt(s.price) : "–"}</b><span class="${s.day >= 0 ? "pos" : "neg"}">${s.day != null ? h.pct(s.day, 2) + (s.priceDate ? " on " + h.fmtDate(s.priceDate) : " today") : ""}</span></div>
-      <div class="stat ${up == null ? "" : up >= 0 ? "stat-up" : "stat-down"}"><small>Upside</small><b>${up == null ? "–" : h.pct(up)}</b><span class="dim">${up == null ? "" : `your value is ${h.fmt(Math.abs(latest.valuePerShare - s.price))} SEK ${latest.valuePerShare >= s.price ? "above" : "below"} the price`}</span></div>
+      <div class="stat ${up == null ? "" : up >= 0 ? "stat-up" : "stat-down"}"><small>Upside</small><b>${up == null ? "–" : h.pct(up)}</b><span class="dim">${up == null ? "" : `your value is ${h.fmt(Math.abs(latest.valuePerShare - s.price))} ${h.esc(ctx.cur || "SEK")} ${latest.valuePerShare >= s.price ? "above" : "below"} the price`}</span></div>
       <div class="stat"><small>Implied annual return</small><b>${imp.text}</b><span class="dim">${imp.sub}</span></div>
     </div>`;
     // a new report since the model: short banner
@@ -836,5 +883,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.38", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.39", render, updateValuation, impliedWacc, fvaPopup };
 })();

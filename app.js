@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.34";
+const APP_VERSION="0.35";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -514,7 +514,7 @@ const httpErr=st=>st===401?"GitHub did not accept the token (401). Check it unde
   st===403?"GitHub refused access (403). The token may lack access to the data repo, or the rate limit was reached.":
   st===404?"File not found (404).":`GitHub returned error ${st}.`;
 const netErr=e=>e&&e.name==="TypeError"?"No connection to GitHub. Check your internet connection.":(e&&e.message)||String(e);
-let chartMetric="sales"; const WACC_OVERRIDE={};
+let chartMetric="sales", valMode="value"; const WACC_OVERRIDE={};
 const safeT=t=>t.replace(/\s+/g,"-");
 const encPath=p=>p.split("/").map(encodeURIComponent).join("/");
 function latestModel(t){return MODEL_INDEX.find(m=>m.ticker===t&&!m.hidden)||null}
@@ -670,7 +670,7 @@ function companyCtx(){
   const t=currentCompany, lm=latestModel(t), data=lm?MODEL_DATA[lm.json]:null;
   let result=null; try{result=data?MMModels.computeValuation(data):null}catch(e){}
   return {s:info(t),connected:!!gh.token,hasTemplate:TEMPLATES.has(safeT(t)),
-    versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,
+    versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,valMode,
     wacc:lm?WACC_OVERRIDE[lm.json]:undefined,h:{fmt,pct,esc,fmtDate,flag,daysTo},
     comparison:comparisonFor(t), apply:applyPreview(t),
     status:{models:DS.models,modelsErr:DS.modelsErr,actualsErr:ACT_ERR[t]||"",modelDataErr:lm?MODEL_ERR[lm.json]||"":""}};
@@ -715,8 +715,7 @@ $("view-company").addEventListener("click",async e=>{
       if(!p){toast("Not available for this quarter");return}
       $("fva-t").textContent=p.title;$("fva-body").innerHTML=p.html;openDlg("dlg-fva")}
     else if(a==="retry-load"){toast("Loading again…");retryLoads()}
-    else if(a==="wacc-implied"){const lm=latestModel(t);if(lm){const r=MMCompany.impliedWacc(companyCtx());
-      if(r.error){toast(r.error)}else{WACC_OVERRIDE[lm.json]=r.wacc;MMCompany.updateValuation($("view-company"),companyCtx(),r.wacc)}}}
+    else if(a==="val-mode"){valMode=b.dataset.mode;renderCompany()}
     else if(a==="wacc-reset"){const lm=latestModel(t);if(lm){delete WACC_OVERRIDE[lm.json];MMCompany.updateValuation($("view-company"),companyCtx(),MODEL_DATA[lm.json].inputs.wacc)}}
   }catch(err){toast(err.message)}
 });

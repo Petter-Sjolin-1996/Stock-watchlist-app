@@ -14,14 +14,16 @@
   const k = v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(v).toString();
 
   /* ================= shared chart style ================= */
-  const NAVY = "#13307A", LIGHT = "#8FB6E8", RED = "#D9827C", ACT_BG = "#F3F4F6";
+  const NAVY = "#13307A", LIGHT = "#8FB6E8", GREY = "#B4BAC4", ACT_BG = "#F3F4F6";
   const W = 780, H = 340;
   const label = (x, y, txt, o = {}) =>
     `<text x="${x}" y="${y}" text-anchor="${o.anchor || "middle"}" font-size="${o.size || 12}" font-weight="${o.weight || 400}" fill="${o.fill || "var(--ink)"}"${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${txt}</text>`;
 
   /* waterfall from cash flows to equity value (same look as the key chart) */
+  // very thin line from one waterfall box to the next, at the running total, so ups and downs are easy to follow
+  const connector = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="var(--muted)" stroke-width="0.35"/>`;
   function waterfall(steps, h, VW = W) {
-    const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b;
+    const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b, FS = 10; // same font size as the key chart
     let run = 0, hi = 0;
     const bars = steps.map(s => {
       if (s.total) { run = s.value; hi = Math.max(hi, run); return { ...s, from: 0, to: s.value }; }
@@ -31,10 +33,11 @@
     let g = `<line x1="${l}" x2="${W - r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
     bars.forEach((s, i) => {
       const top = y(Math.max(s.from, s.to)), bot = y(Math.min(s.from, s.to)), xc = l + bw * (i + 0.5), w = bw * 0.56;
-      const color = s.total ? NAVY : s.value >= 0 ? LIGHT : RED;
+      const color = s.total ? NAVY : s.value >= 0 ? LIGHT : GREY;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${color}"/>`;
-      g += label(xc, top - 7, h.fmt(s.value, 0));
-      s.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 20 + j * 15, h.esc(part), { fill: "var(--muted)" }); });
+      if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(s.to));
+      g += label(xc, top - 7, h.fmt(s.value, 0), { size: FS });
+      s.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 18 + j * 13, h.esc(part), { fill: "var(--muted)", size: FS }); });
     });
     return `<div class="kc-scroll"><svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="From cash flows to equity value">${g}</svg></div>`;
   }
@@ -213,20 +216,22 @@
     const notes = [];
     if (M.arrows) {
       const lastA = firstFc > 0 ? firstFc - 1 : bars.length - 1, lastF = bars.length - 1;
-      const seg = (i0, i1, color, gapStart, gapEnd) => {
+      // each arrow spans its section's bars (like the line under the heading); the forecast CAGR is measured from the last actual year
+      const seg = (i0, i1, color, from, to) => {
         if (i1 <= i0) return;
         const n = +bars[i1].label - +bars[i0].label, c = cagr(tot[i0], tot[i1], n);
-        const txt = c != null ? `CAGR ${c >= 0 ? "+" : ""}${(c * 100).toFixed(1)}%` : "CAGR n/a";
+        const txt = c != null ? `CAGR ${c >= 0 ? "+" : ""}${(c * 100).toFixed(1)}%` : "n/a";
         if (c == null) notes.push(`CAGR n/a ${bars[i0].label}–${bars[i1].label}: a growth rate cannot be calculated from a negative or zero value`);
-        const ay = t - 46, x1 = xc(i0) + gapStart, x2 = xc(i1) - gapEnd, xm = (x1 + x2) / 2, tw = txt.length * 5.8 + 16;
+        const ay = t - 28, x1 = xc(from) - bw66 / 2, x2 = xc(to) + bw66 / 2, xm = (x1 + x2) / 2, tw = txt.length * 5.8 + 16;
         g += `<line x1="${x1}" x2="${xm - tw / 2 - 6}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<line x1="${xm + tw / 2 + 6}" x2="${x2}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<path d="M${x2 - 6},${ay - 3.5} L${x2},${ay} L${x2 - 6},${ay + 3.5}" fill="none" stroke="${color}" stroke-width="1"/>` +
-             `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="var(--surface)" stroke="${color}" stroke-width="1"/>` +
-             label(xm, ay + 3.5, txt, { weight: 500, fill: color, size: FS });
+             `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="none" stroke="${color}" stroke-width="1.2"/>` +
+             label(xm, ay + 3.5, txt, { weight: 500, size: FS });
       };
-      seg(0, lastA, "var(--ink)", 0, 10);
-      if (firstFc > 0) seg(lastA, lastF, NAVY, 10, 0);
+      // arrows in the same grey as the year labels and legend text
+      seg(0, lastA, "var(--muted)", 0, lastA);
+      if (firstFc > 0) seg(lastA, lastF, "var(--muted)", firstFc, lastF);
     }
     return { svg: `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="${h.esc(M.name)}, actual and forecast">${g}</svg>`, notes };
   }
@@ -276,17 +281,48 @@
     ];
     const price = s.price, up0 = price ? res.vps / price - 1 : null, up = up0 != null && Math.abs(up0) < 0.0005 ? 0 : up0;
     const calc = `
-      <div class="vp-row"><span>Equity value</span><b>${h.fmt(res.equity, 0)}</b></div>
-      <div class="vp-row"><span>÷ Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
-      <div class="vp-row vp-total"><span>Value per share</span><b>SEK ${h.fmt(res.vps)}</b></div>
-      <div class="vp-row"><span>Share price${s.priceDate ? `<small>as of ${h.fmtDate(s.priceDate)}</small>` : ""}</span><b>${price != null ? "SEK " + h.fmt(price) : "–"}</b></div>
-      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>`;
-    return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%`, res };
+      <div class="vp-group">
+        <div class="vp-row"><span>Equity value, SEK m</span><b>${h.fmt(res.equity, 0)}</b></div>
+        <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
+        <div class="vp-row vp-total"><span>Value per share, SEK</span><b>${h.fmt(res.vps)}</b></div>
+      </div>
+      <div class="vp-group">
+        <div class="vp-row"><span>Share price, SEK</span><b>${price != null ? h.fmt(price) : "–"}</b></div>
+        <div class="vp-row"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>
+      </div>`;
+    return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%` + (s.priceDate ? ` · Share price as of ${h.fmtDate(s.priceDate)}` : ""), res };
   }
+  // two views, switched at the top of the card: "Value per share" (WACC slider, what-if) and
+  // "Implied return" (fixed: the discount rate at which your value equals today's share price)
   function valuationCard(ctx) {
-    const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
+    const { data, h, s } = ctx, mode = ctx.valMode === "return" ? "return" : "value";
+    const toggle = `<div class="seg vc-toggle" role="group" aria-label="Show">${[["value", "Value per share"], ["return", "Implied return"]]
+      .map(([m, t]) => `<button data-action="val-mode" data-mode="${m}" aria-pressed="${m === mode}">${t}</button>`).join("")}</div>`;
+    const head = `<div class="kc-title vc-head"><h2>Your valuation</h2><span class="unit">SEK m</span>${toggle}</div>`;
+    if (mode === "return") {
+      const imp = impliedWacc(ctx);
+      if (!imp.wacc) return `<section class="card cp-chart kc" id="valuation-card">${head}
+        <p class="dim">${h.esc(imp.error || "The implied return cannot be calculated")}</p></section>`;
+      const parts = valuationParts(ctx, imp.wacc), mcap = s.price * data.inputs.shares;
+      return `<section class="card cp-chart kc" id="valuation-card">${head}
+      <div class="vc-grid">
+        <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li>Present values at the implied return of ${(imp.wacc * 100).toFixed(1)}%${s.priceDate ? ` · Share price as of ${h.esc(h.fmtDate(s.priceDate))}` : ""}</li></ul></div>
+        <aside class="vc-panel">
+          <div class="vp-group">
+            <div class="vp-row"><span>Share price, SEK</span><b>${h.fmt(s.price)}</b></div>
+            <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
+            <div class="vp-row vp-total"><span>Market value, SEK m</span><b>${h.fmt(mcap, 0)}</b></div>
+          </div>
+          <div class="vp-wacc">
+            <div class="vp-row"><span>Implied annual return</span><b>${(imp.wacc * 100).toFixed(1)}%</b></div>
+            <p class="dim small vp-hint">What you would earn a year buying at today's price, if your forecasts come true. Your model's WACC is ${(data.inputs.wacc * 100).toFixed(1)}%.</p>
+          </div>
+        </aside>
+      </div></section>`;
+    }
+    const base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
     const parts = valuationParts(ctx, wacc);
-    return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>From cash flows to value</h2><span class="unit">SEK m</span></div>
+    return `<section class="card cp-chart kc" id="valuation-card">${head}
       <div class="vc-grid">
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li id="wf-note">${parts.note}</li></ul></div>
         <aside class="vc-panel">
@@ -296,9 +332,8 @@
             <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC">
             <div class="vp-scale"><span>${rg.min}%</span><span>${rg.max}%</span></div>
             <div class="vp-reset"><span class="dim small">Your model: ${(base * 100).toFixed(1)}%</span>
-              <span><button class="link-btn" data-action="wacc-implied" ${ctx.s.price ? "" : "disabled"}>Implied return</button><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
-            <p class="dim small vp-hint" id="wacc-hint">${(() => { const imp = ctx.wacc != null && ctx.s.price ? impliedWacc(ctx) : null;
-              return imp && imp.wacc && Math.abs(imp.wacc - wacc) < 1e-6 ? `Implied return at today's price: ${(wacc * 100).toFixed(1)}% a year` : "What-if only. Your model is not changed"; })()}</p>
+              <span><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
+            <p class="dim small vp-hint">What-if only. Your model is not changed</p>
           </div>
         </aside>
       </div></section>`;
@@ -318,7 +353,7 @@
   // fast update while dragging the slider: only the chart and the numbers are redrawn
   function updateValuation(root, ctx, wacc) {
     const card = root.querySelector("#valuation-card");
-    if (!card || !ctx.data) return;
+    if (!card || !ctx.data || !card.querySelector("#wacc-slider")) return;
     const parts = valuationParts(ctx, wacc), base = ctx.data.inputs.wacc;
     card.querySelector("#wf-chart").innerHTML = parts.chart;
     card.querySelector("#wf-calc").innerHTML = parts.calc;
@@ -326,9 +361,6 @@
     card.querySelector("#wacc-val").textContent = (wacc * 100).toFixed(1) + "%";
     const sl = card.querySelector("#wacc-slider"); if (Math.abs(+sl.value / 100 - wacc) > 1e-9) sl.value = (wacc * 100).toFixed(1);
     card.querySelector('[data-action="wacc-reset"]').disabled = Math.abs(wacc - base) < 1e-9;
-    const imp = ctx.s.price ? impliedWacc(ctx) : null;
-    card.querySelector("#wacc-hint").textContent = imp && imp.wacc && Math.abs(imp.wacc - wacc) < 1e-6
-      ? `Implied return at today's price: ${(wacc * 100).toFixed(1)}% a year` : "What-if only. Your model is not changed";
   }
 
   // every section is rendered on its own: if one fails, it shows an error instead of hiding the whole page
@@ -415,6 +447,7 @@
       const top = y(Math.max(x.from, x.to)), bot = x.total && zoom ? y(lo) : y(Math.min(x.from, x.to)), xc = l + bw * (i + 0.5), w = bw * 0.56;
       const col = x.total ? (x.start ? LIGHT : NAVY) : x.value >= 0 ? GREEN : REDB;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${col}"/>`;
+      if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(x.to));
       g += label(xc, top - 7, (x.total ? "" : x.value >= 0 ? "+" : "−") + h.fmt(Math.abs(x.value), dec));
       x.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 20 + j * 15, h.esc(part), { fill: "var(--muted)" }); });
     });
@@ -673,5 +706,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.34", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.35", render, updateValuation, impliedWacc, fvaPopup };
 })();

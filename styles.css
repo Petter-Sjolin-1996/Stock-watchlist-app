@@ -1,4 +1,4 @@
-:root{--mm-version:"0.34"}
+:root{--mm-version:"0.35"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -270,15 +270,19 @@ table.versions td.file{color:var(--muted);max-width:260px;overflow:hidden;text-o
 /* valuation card: waterfall + value per share panel */
 .vc-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:20px;align-items:start}
 .vc-panel{background:#F3F4F6;border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:14px;font-size:14px}
-.vp-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:4px 0}
+/* one font size, labels left in grey, numbers right-aligned in one column; the per-share result is the only bold row */
+.vp-group{display:flex;flex-direction:column}
+.vp-group + .vp-group{margin-top:12px}
+.vp-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:5px 0;font-size:14px;line-height:1.3}
 .vp-row span{color:var(--muted)}
-.vp-row b{font-weight:500;font-variant-numeric:tabular-nums}
+.vp-row b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
+.vp-row b.pos{color:var(--up)} .vp-row b.neg{color:var(--down)}
 .vp-total{border-top:1px solid #D5D9E0;margin-top:4px;padding-top:9px}
-.vp-total span{color:var(--ink);font-weight:500}
-.vp-total b{font-size:20px;font-weight:600;color:#13307A}
-.vp-up b{font-weight:600}
+.vp-total span{color:var(--ink);font-weight:600}
+.vp-total b{font-weight:600;color:#13307A}
 .vp-wacc{border-top:1px solid #D5D9E0;padding-top:10px}
-.vp-wacc .vp-row b{font-size:18px;font-weight:600;color:#13307A}
+.vp-wacc .vp-row span{color:var(--ink);font-weight:600}
+.vp-wacc .vp-row b{font-weight:600;color:#13307A}
 #wacc-slider{width:100%;accent-color:#13307A;margin:6px 0 0;cursor:pointer;height:24px}
 .vp-scale{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted)}
 .vp-reset{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
@@ -514,3 +518,6 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 .acct-dot.on{background:var(--up)}
 .adv summary{cursor:pointer;color:var(--blue);font-weight:500;font-size:14px}
 .adv .field{box-sizing:border-box}
+/* valuation card: toggle between value per share and implied return */
+.vc-head .vc-toggle{margin-left:auto}
+.vc-toggle button{padding:5px 12px;font-size:13px}

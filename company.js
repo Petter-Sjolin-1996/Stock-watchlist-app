@@ -167,7 +167,7 @@
 
   function keyChart(bars, key, h) {
     const M = METRICS[key], pctMode = !!M.pct, FS = 10; // one font size for totals, years, pills and CAGR labels
-    const l = 14, r = 14, t = M.arrows ? 92 : M.bubble ? 74 : 50, b = 34, cw = W - l - r, ch = H - t - b;
+    const l = 14, r = 14, t = M.arrows ? 92 : M.bubble ? 90 : 50, b = 34, cw = W - l - r, ch = H - t - b;
     const tot = bars.map(x => (x.actual || 0) + (x.forecast || 0));
     const hi = Math.max(0, ...tot) * 1.08 || 1, lo = Math.min(0, ...tot) * 1.05;
     const negRoom = lo < 0 ? 24 : 0, bottom = H - b - 6 - negRoom;
@@ -201,7 +201,7 @@
       if (M.bubble) {
         const val = M.bubble === "margin" ? (x.sales ? total / x.sales : null) : x.eps;
         if (val != null && isFinite(val)) {
-          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = w, by = t - 30;
+          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = w, by = t - 28;
           const isAct = x.actual != null && x.forecast == null;
           g += `<rect x="${xc(i) - bwid / 2}" y="${by - 12}" width="${bwid}" height="18" rx="9" fill="none" stroke="${isAct ? NAVY : LIGHT}" stroke-width="1.2"/>` +
                label(xc(i), by + 0.5, txt, { size: FS });

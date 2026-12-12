@@ -587,7 +587,8 @@
      Apply (default): the reported quarter's cells get the official figures (your links in that quarter are replaced,
        the quarter is done), "Latest reported quarter" and the balance sheet move to the quarter end, and any empty
        earlier reported cells are filled in.
-     opts.historyOnly: only fill empty reported cells up to Q (used when you upload your own update). */
+     opts.historyOnly: only the reported cells up to Q (used when you upload your own update).
+     Reported cells that are empty or differ from the reported figures get the reported figures. */
   async function applyQuarterToSheet(buf, A, Q, opts = {}) {
     const wb = await readWorkbook(buf), ws = await wb.sheet("Transfer sheet");
     if (!ws) return { error: 'No sheet called "Transfer sheet"' };
@@ -617,7 +618,7 @@
     if (!headerRow || !latestRow) return { error: "The transfer sheet layout was not recognised" };
     const qi = lab => { const m = /^Q([1-4])\s+(\d{4})$/.exec(String(lab || "").trim()); return m ? +m[2] * 4 + +m[1] : null; };
     const full = qi(ws.cell("D", latestRow).v) != null;
-    const edits = {}, replaced = [], bsChanged = {};
+    const edits = {}, replaced = [], bsChanged = {}, corrected = [];
     if (!opts.historyOnly && +Q[1] === 4 && !full) return { error: "At year-end this older transfer sheet needs to be updated by you", yearEnd: true };
     if (opts.historyOnly && full) {
       // the balance sheet belongs to Mr. Market: make it match the sheet's latest reported quarter
@@ -666,7 +667,13 @@
         if (!h.hasData) continue;
         const put = (r, val) => {
           if (!r) return;
-          if (!isNew && (ws.cell(c, r).formula || ws.cell(c, r).v != null)) return;      // keep what is already there
+          const cur = ws.cell(c, r), has = cur.formula || cur.v != null;
+          if (!isNew && has) {
+            // reported figures come from Mr. Market: keep a cell only when it already matches what was reported
+            const cv = num(cur.v);
+            if (val == null || (cv != null && Math.abs(cv - val) <= Math.max(1, Math.abs(val) * 0.01))) return;
+            corrected.push(`${String(lab).trim()} ${B(r) ? String(ws.cell("B", r).v).trim() : ""}`.trim());
+          }
           edits[col + r] = val == null ? { s: "n/a" } : { v: val };
         };
         Object.entries(rows.sales).forEach(([n, r]) => put(r, h.sales(n)));
@@ -676,9 +683,9 @@
       if (!found) return { error: `The sheet has no column for ${Q}` };
     }
     if (!Object.keys(edits).length) return { bytes: null, unchanged: true };
-    try { const r = await editWorkbookCells(buf, "Transfer sheet", edits); return { bytes: r.blob, edits: Object.keys(edits).length, replaced, expanded: r.expanded, bsChanged }; }
+    try { const r = await editWorkbookCells(buf, "Transfer sheet", edits); return { bytes: r.blob, edits: Object.keys(edits).length, replaced, expanded: r.expanded, bsChanged, corrected }; }
     catch (e) { return { error: e.message || String(e) }; }
   }
 
-  window.MMModels = { VERSION: "0.35", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
+  window.MMModels = { VERSION: "0.36", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
 })();

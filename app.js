@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.35";
+const APP_VERSION="0.36";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -641,8 +641,10 @@ function retryLoads(){
   for(const k in ACTUALS) if(ACTUALS[k]===null) delete ACTUALS[k];
   loadModels(); renderCompany();
 }
-/* forecast vs actual: for every reported quarter, use your last model version from before the report */
-const FVA_Q={};
+/* report vs your forecast: every reported quarter is compared with your last model version from before the report.
+   top: the newest report, shown near the top until you upload a model of your own based on that quarter.
+   open: the comparison opened from a row in Model history (one at a time). */
+const FVA_OPEN={};
 function comparisonFor(t){
   const A=ACTUALS[t]; if(!A||!A.quarterly) return null;
   const vers=MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden).slice().sort((a,b)=>String(a.uploadedAt).localeCompare(String(b.uploadedAt)));
@@ -655,16 +657,11 @@ function comparisonFor(t){
     if(cands.length) list.push({quarter:Q,reportDate:rep,version:cands[cands.length-1]});
   });
   list.sort((a,b)=>qIndex(b.quarter)-qIndex(a.quarter));
-  const selected=FVA_Q[t]&&list.some(x=>x.quarter===FVA_Q[t])?FVA_Q[t]:(list[0]&&list[0].quarter);
-  const sel=list.find(x=>x.quarter===selected);
-  if(sel&&!MODEL_DATA[sel.version.json]) ensureModelData(t,sel.version.json);
-  let bridge=null, preview=false;
-  if(sel){
-    const ap=MODEL_INDEX.find(m=>m.ticker===t&&m.applied&&m.appliedFrom===sel.version.json&&m.basis===sel.quarter);
-    if(ap){const d=MODEL_DATA[ap.json]; if(d) bridge=d.valueBridge||null; else ensureModelData(t,ap.json)}
-    else if(MODEL_DATA[sel.version.json]){const r=MMModels.rollForward(MODEL_DATA[sel.version.json],A,sel.quarter); if(!r.error){bridge=r.model.valueBridge;preview=true}}
-  }
-  return {list,selected,data:sel?MODEL_DATA[sel.version.json]||null:null,bridge,preview};
+  const own=vers.filter(v=>!v.applied), lastOwn=own[own.length-1];
+  const top=list[0]&&(!lastOwn||qIndex(lastOwn.basis)<qIndex(list[0].quarter))?list[0]:null;
+  const open=list.find(x=>FVA_OPEN[t]===x.version.json+"|"+x.quarter)||null;
+  const withData=x=>{if(!x) return null; if(!MODEL_DATA[x.version.json]) ensureModelData(t,x.version.json); return Object.assign({},x,{data:MODEL_DATA[x.version.json]||null})};
+  return {list,top:withData(top),open:withData(open)};
 }
 function companyCtx(){
   const t=currentCompany, lm=latestModel(t), data=lm?MODEL_DATA[lm.json]:null;
@@ -709,9 +706,9 @@ $("view-company").addEventListener("click",async e=>{
     else if(a==="download-version"){toast("Downloading…");await downloadPath(b.dataset.path,b.dataset.name)}
     else if(a==="download-actuals"){toast("Downloading…");await downloadPath(actualsPath(t),`${safeT(t)}_historical_financials.xlsx`)}
     else if(a==="metric"){chartMetric=b.dataset.metric;renderCompany()}
-    else if(a==="fva-q"){FVA_Q[t]=b.dataset.q;renderCompany()}
+    else if(a==="fva-open"){const k=b.dataset.key;FVA_OPEN[t]=FVA_OPEN[t]===k?null:k;renderCompany()}
     else if(a==="apply-actuals"){b.disabled=true;b.textContent="Applying…";try{await applyActuals(t)}catch(err){b.disabled=false;toast(err.message||String(err));renderCompany()}}
-    else if(a==="fva-pop"){const p=MMCompany.fvaPopup(b.dataset.cat,companyCtx());
+    else if(a==="fva-pop"){const p=MMCompany.fvaPopup(b.dataset.cat,companyCtx(),{quarter:b.dataset.q,data:MODEL_DATA[b.dataset.json]});
       if(!p){toast("Not available for this quarter");return}
       $("fva-t").textContent=p.title;$("fva-body").innerHTML=p.html;openDlg("dlg-fva")}
     else if(a==="retry-load"){toast("Loading again…");retryLoads()}
@@ -783,8 +780,7 @@ function renderReview(){
     else if(res.model&&lr&&qIndex(lr.quarter)>qIndex(res.model.basis)&&!P.behind.list.length) warn.unshift(`${lr.quarter} has been reported, but your sheet still says ${res.model.basis} as the latest reported quarter.`);
     if(res.model&&ACTUALS[t]){
       const ch=MMModels.compareHistory(res.model,ACTUALS[t]);
-      ch.diffs.slice(0,6).forEach(d=>warn.push(d));
-      if(ch.diffs.length>6) warn.push(`…and ${ch.diffs.length-6} more differences in the history`);
+      if(ch.diffs.length) warn.push(`Your reported figures differ from what the company reported. Mr. Market uses the reported figures: ${ch.diffs.slice(0,6).join("; ")}${ch.diffs.length>6?` and ${ch.diffs.length-6} more`:""}`);
       if(ch.stale||ch.empty) ok.push("Mr. Market fills in the reported quarters when you save");
     }
   }
@@ -867,9 +863,11 @@ async function saveModel(){
         const ed=await MMModels.applyQuarterToSheet(buf,A,model.basis,{historyOnly:true});
         if(ed.bytes){
           fileBuf=await ed.bytes.arrayBuffer();
-          model=MMModels.refreshHistory(JSON.parse(JSON.stringify(model)),A);
-          if(ed.bsChanged&&Object.keys(ed.bsChanged).length){Object.assign(model.inputs,ed.bsChanged); result=MMModels.computeValuation(model)}
+          if(ed.bsChanged&&Object.keys(ed.bsChanged).length) Object.assign(model.inputs,ed.bsChanged);
+          if(ed.corrected&&ed.corrected.length) autoNote=`Reported figures used where your file differed (${ed.corrected.length} cell${ed.corrected.length>1?"s":""})`;
         }
+        // reported quarters always come from Mr. Market's historical data, also when your file had other figures
+        model=MMModels.refreshHistory(JSON.parse(JSON.stringify(model)),A); result=MMModels.computeValuation(model);
       }catch(e){console.error("history fill",e)}
     }
     await putFile(xlsxPath,b64bytes(fileBuf),msg);

@@ -405,7 +405,7 @@
     [sales, ebitda, margin, cash].forEach(g => g.forEach(r => { r.d = dev(r); }));
     return { sales, ebitda, margin, cash };
   }
-  function fvaBlock(title, rows, h, pop) {
+  function fvaBlock(title, rows, h, pop, sel) {
     const pp = rows[0] && rows[0].pp, band = pp ? 0.5 : 0.02;
     const vals = rows.map(r => r.d).filter(x => x != null);
     if (!rows.length) return "";
@@ -414,7 +414,7 @@
     const lbl = x => { const v = pp ? Math.abs(x) : Math.abs(x * 100), t = v.toFixed(1), sign = t === "0.0" ? "" : x >= 0 ? "+" : "−"; return pp ? `${sign}${t} pp` : `${sign}${t}%`; };
     const num = x => x == null ? "–" : pp ? (x * 100).toFixed(1) + "%" : h.fmt(x, 0);
     const bandL = pos(-band), bandW = pos(band) - pos(-band);
-    const cat = pop ? `<button class="fva-cat clickable" data-action="fva-pop" data-cat="${pop}" aria-label="What drove ${h.esc(title)}"><span>${h.esc(title)}</span><span class="fva-more">›</span></button>` : `<div class="fva-cat">${h.esc(title)}</div>`;
+    const cat = pop ? `<button class="fva-cat clickable" data-action="fva-pop" data-cat="${pop}" data-q="${h.esc(sel.quarter)}" data-json="${h.esc(sel.version.json)}" aria-label="What drove ${h.esc(title)}"><span>${h.esc(title)}</span><span class="fva-more">›</span></button>` : `<div class="fva-cat">${h.esc(title)}</div>`;
     return `<div class="fva-group">${cat}<div class="fva-rows">` + rows.map(r => {
       const has = r.d != null, inLine = has && Math.abs(r.d) <= band, col = !has || inLine ? "#8A929E" : r.d > 0 ? GREEN : REDB;
       return `<div class="fva-row${r.total ? " total" : ""}" title="${h.esc(r.name)}: forecast ${num(r.f)}, actual ${num(r.a)}">
@@ -477,10 +477,10 @@
   }
   const legendHtml = items => `<div class="legend kc-legend pop-legend">${items.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join("")}</div>`;
 
-  function fvaPopup(cat, ctx) {
-    const { h, actuals: A } = ctx, c = ctx.comparison;
-    if (!c || !c.data || !A || !A.quarterly) return null;
-    const Q = c.selected, data = c.data, P = data.periods, i = P.findIndex(p => p.label === Q);
+  function fvaPopup(cat, ctx, sel) {
+    const { h, actuals: A } = ctx;
+    if (!sel || !sel.data || !A || !A.quarterly) return null;
+    const Q = sel.quarter, data = sel.data, P = data.periods, i = P.findIndex(p => p.label === Q);
     if (i < 0) return null;
     const v = arr => (arr && arr[i] != null ? arr[i] : 0), S = A.segments, LY = prevYear(Q);
     const res = MMModels.computeValuation(data), q = k => A.quarterly.value(k, Q);
@@ -550,36 +550,52 @@
     return null;
   }
 
-  function compareCard(ctx) {
-    const { h } = ctx, c = ctx.comparison;
-    if (!c) return "";
-    if (!c.list.length) return `<section class="card cp-chart kc"><div class="kc-title"><h2>Forecast vs actual</h2></div><p class="dim">Appears here after the next report, comparing your forecast with what the company reports</p></section>`;
-    const sel = c.list.find(x => x.quarter === c.selected) || c.list[0];
-    const chips = c.list.map(x => `<button data-action="fva-q" data-q="${h.esc(x.quarter)}" aria-pressed="${x.quarter === sel.quarter}">${h.esc(x.quarter)}</button>`).join("");
-    const legend = `<span><i class="band"></i>In line</span><span><i style="background:${GREEN}"></i>Above your forecast</span><span><i style="background:${REDB}"></i>Below</span>`;
-    let body;
-    if (!c.data) body = `<p class="dim">Loading your forecast…</p>`;
-    else {
-      const rows = compareRows(c.data, ctx.actuals, sel.quarter);
-      if (!rows) body = `<p class="dim">No forecast for ${h.esc(sel.quarter)} in that model version</p>`;
-      else {
-        body = `<div class="fva-cols"><span></span><span></span><span class="fva-axis"><span>Below forecast</span><span>Above forecast</span></span><span></span><span class="fva-num-h">Forecast → actual</span></div>
-          ${fvaBlock("Net sales", rows.sales, h, "sales")}${fvaBlock("Adj. EBITDA", rows.ebitda, h, "ebitda")}${fvaBlock("EBITDA margin", rows.margin, h)}${fvaBlock("Free cash flow", rows.cash, h, "cash")}`;
-        const vb = c.bridge;
-        if (vb) body += `<div class="fva-group"><div class="fva-cat">Your value<small>SEK per share${c.preview ? `<br>if ${h.esc(sel.quarter.split(" ")[0])} actuals are applied` : ""}</small></div><div class="fva-vb">${bridge([
-          { label: `Your model\n(${h.esc(sel.version.basis || "")})`, value: vb.base, total: true, start: true }, { label: "Time\n(3 months)", value: vb.time },
-          { label: `${h.esc(sel.quarter)}\ncash flow`, value: vb.cash }, { label: "Other balance\nsheet items", value: vb.other },
-          { label: `With ${h.esc(sel.quarter)}\nactuals`, value: vb.final, total: true }], h, null, 2, true)}</div></div>`;
-      }
-    }
-    const v = sel.version, up = v.uploadedAt ? h.fmtDate(v.uploadedAt.slice(0, 10)) : "–";
+  // the comparison itself: one report vs the forecast in one model version
+  function fvaBody(sel, ctx) {
+    const { h } = ctx;
+    if (!sel.data) return `<p class="dim">Loading your forecast…</p>`;
+    const rows = compareRows(sel.data, ctx.actuals, sel.quarter);
+    if (!rows) return `<p class="dim">No forecast for ${h.esc(sel.quarter)} in that model version</p>`;
+    return `<div class="fva-cols"><span></span><span></span><span class="fva-axis"><span>Below forecast</span><span>Above forecast</span></span><span></span><span class="fva-num-h">Forecast → actual</span></div>
+      ${fvaBlock("Net sales", rows.sales, h, "sales", sel)}${fvaBlock("Adj. EBITDA", rows.ebitda, h, "ebitda", sel)}${fvaBlock("EBITDA margin", rows.margin, h, null, sel)}${fvaBlock("Free cash flow", rows.cash, h, "cash", sel)}`;
+  }
+  const fvaLegend = () => `<div class="legend kc-legend"><span><i class="band"></i>In line</span><span><i style="background:${GREEN}"></i>Above your forecast</span><span><i style="background:${REDB}"></i>Below</span></div>`;
+
+  // shown near the top after a new report, until you upload a model of your own based on that quarter
+  function reportCard(ctx) {
+    const { h, s } = ctx, sel = ctx.comparison && ctx.comparison.top;
+    if (!sel) return "";
+    const v = sel.version, up = h.fmtDate(String(v.uploadedAt).slice(0, 10));
     return `<section class="card cp-chart kc" id="fva">
-      <div class="kc-title"><h2>Forecast vs actual</h2><span class="unit">SEK m</span></div>
-      <div class="kc-bar"><div class="seg kc-tabs" role="group" aria-label="Quarter">${chips}</div><div class="legend kc-legend">${legend}</div></div>
-      ${body}
-      <ul class="kc-notes"><li>Your forecast: model uploaded ${up}, based on ${h.esc(v.basis || "–")}</li><li>Actual: as reported${sel.reportDate ? " on " + h.fmtDate(sel.reportDate) : ""}, adjusted EBITDA excluding one-offs</li><li>In line: within ±2%, or ±0.5 pp for margins</li><li>Free cash flow on the same definition as your forecast</li></ul>
+      <div class="kc-title"><h2>${h.esc(sel.quarter)} report vs your forecast</h2><span class="unit">SEK m</span></div>
+      <div class="kc-bar"><p class="fva-src">Your forecast is from the model you uploaded ${up} (based on ${h.esc(v.basis || "–")}). ${h.esc(s.name)} reported${sel.reportDate ? " on " + h.fmtDate(sel.reportDate) : ""}.</p>${fvaLegend()}</div>
+      ${fvaBody(sel, ctx)}
+      <ul class="kc-notes"><li>Shown here until you upload a model based on ${h.esc(sel.quarter)}, then in Model history</li><li>Actual: adjusted EBITDA excluding one-offs. In line: within ±2%, or ±0.5 pp for margins</li></ul>
     </section>`;
   }
+
+  // every version of your model; a version that was in use when a report came out can open that comparison
+  function historyCard(ctx, day, nf) {
+    const { h, versions } = ctx, c = ctx.comparison || { list: [] }, open = c.open;
+    if (!versions.length) return "";
+    const rows = versions.map((v, i) => {
+      const prev = versions[i + 1], ch = prev && prev.valuePerShare ? v.valuePerShare / prev.valuePerShare - 1 : null;
+      const what = v.applied ? `<b>Mr. Market added ${h.esc(v.basis)} actuals</b><small>Your forecasts unchanged, only reported figures and balance sheet</small>`
+        : `<b>You uploaded ${h.esc(v.fileName)}</b>${v.note ? `<small>${h.esc(v.note)}</small>` : ""}`;
+      const reps = c.list.filter(x => x.version.json === v.json);
+      const btns = reps.map(x => { const k = v.json + "|" + x.quarter, on = open && FVA_KEY(open) === k;
+        return `<button class="link-btn" data-action="fva-open" data-key="${h.esc(k)}" aria-expanded="${!!on}">${on ? `Hide ${h.esc(x.quarter)} comparison` : `Compare with ${h.esc(x.quarter)} report`}</button>`; }).join("");
+      let html = `<tr><td>${day(v.uploadedAt)}</td><td class="ev">${what}</td><td>${h.esc(v.basis || "–")}</td><td class="r">${nf(v.valuePerShare)}</td>
+        <td class="r">${ch == null ? "<span class='dim'>first</span>" : `<span class="${ch >= 0 ? "pos" : "neg"}">${h.pct(ch)}</span>`}</td>
+        <td class="r">${v.priceAtUpload != null ? nf(v.priceAtUpload) : "<span class='dim'>–</span>"}</td>
+        <td class="acts">${btns}<button class="link-btn" data-action="download-version" data-path="${h.esc(v.xlsx)}" data-name="${h.esc(v.fileName)}">Download</button></td></tr>`;
+      if (open && open.version.json === v.json) html += `<tr class="cmp"><td></td><td colspan="6"><div class="cmp-h"><b>${h.esc(open.quarter)} report${open.reportDate ? ` (${h.fmtDate(open.reportDate)})` : ""} vs the forecast in this model</b>${fvaLegend()}</div>${fvaBody(open, ctx)}</td></tr>`;
+      return html;
+    }).join("");
+    return `<section class="card cp-chart"><h2>Model history</h2><p class="sub">Every version of your model. Where a report came out while a version was in use, you can compare its forecast with the outcome.</p>
+      <div class="tbl-scroll"><table class="versions mh"><thead><tr><th>Uploaded</th><th>Version</th><th>Based on</th><th class="r">Value per share</th><th class="r">Change</th><th class="r">Share price</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+  const FVA_KEY = x => x.version.json + "|" + x.quarter;
 
   function render(el, ctx) {
     const { s, h, latest, data, result, versions, hasTemplate, connected } = ctx;
@@ -648,6 +664,9 @@
     if (!connected) html += `<p class="note">Connect GitHub under Settings to store models and transfer sheets.</p>`;
     html += `</section>`;
 
+    // ---- the newest report vs your forecast (until you update your model)
+    if (latest) html += safe("Report vs your forecast", h, () => reportCard(ctx));
+
     // ---- key chart: history + your forecast (switchable)
     if (st.actualsErr) html += `<section class="card cp-chart">${errorBox(h, "Historical financials could not be loaded.", st.actualsErr)}</section>`;
     html += safe("The chart", h, () => buildKeyChart(ctx));
@@ -691,20 +710,10 @@
         : `<section class="card cp-chart"><p class="dim">Loading your model…</p></section>`;
     }
 
-    // ---- version history
-    if (latest) html += safe("Forecast vs actual", h, () => compareCard(ctx));
-    html += safe("Version history", h, () => { let html = ""; if (versions.length) {
-      html += `<section class="card cp-chart"><h2>Version history</h2><p class="sub">Every upload is kept, so you can follow how your view has changed.</p>
-      <div class="tbl-scroll"><table class="versions"><thead><tr><th>Uploaded</th><th>Based on</th><th>Value per share</th><th>Change</th><th>File</th><th></th></tr></thead><tbody>
-      ${versions.map((v, i) => {
-        const prev = versions[i + 1], ch = prev && prev.valuePerShare ? v.valuePerShare / prev.valuePerShare - 1 : null;
-        return `<tr><td>${day(v.uploadedAt)}</td><td>${h.esc(v.basis || "–")}</td><td>${nf(v.valuePerShare)}</td>
-        <td>${ch == null ? "<span class='dim'>first</span>" : `<span class="${ch >= 0 ? "pos" : "neg"}">${h.pct(ch)}</span>`}</td>
-        <td class="file">${v.applied ? `<span class="auto-badge">Actuals applied</span>` : ""}${h.esc(v.fileName)}${v.note ? `<small class="vnote">${h.esc(v.note)}</small>` : ""}</td><td><button class="link-btn" data-action="download-version" data-path="${h.esc(v.xlsx)}" data-name="${h.esc(v.fileName)}">Download</button></td></tr>`;
-      }).join("")}</tbody></table></div></section>`;
-    } return html; });
+    // ---- model history
+    html += safe("Model history", h, () => historyCard(ctx, day, nf));
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.35", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.36", render, updateValuation, impliedWacc, fvaPopup };
 })();

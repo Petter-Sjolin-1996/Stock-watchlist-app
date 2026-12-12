@@ -372,15 +372,22 @@ async function refreshPrices(){
 }
 $("refresh-btn").onclick=refreshPrices;
 
-/* ---------- settings: logged in / out, password, and (under Advanced) the GitHub connection ---------- */
+/* ---------- settings: logged in / out, password, and developer settings (the GitHub connection) ----------
+   Developer settings are hidden from ordinary users. They show only when you are logged in, when no
+   password exists yet (the only way in is a token), or in developer mode: open the app with ?dev=1
+   (remembered in this browser; ?dev=0 turns it off). */
+const DEV_KEY="mm-dev";
+try{const q=new URLSearchParams(location.search).get("dev");if(q==="1")localStorage.setItem(DEV_KEY,"1");else if(q==="0")localStorage.removeItem(DEV_KEY)}catch(e){}
+const devMode=()=>{try{return localStorage.getItem(DEV_KEY)==="1"}catch(e){return false}};
+const showDev=()=>!!gh.token||devMode()||(lockChecked&&!LOCK);
 function renderAcct(){
   const el=$("acct");
   if(gh.token) el.innerHTML=`<div class="acct"><span class="acct-dot on"></span><div><b>Logged in</b><small>${MARKET?`Your prices and models are loaded. Prices from ${esc(fmtDate(MARKET.asOf))}.`:marketError?`<span class="neg">${esc(marketError)}</span>`:"Loading your data…"}</small></div>
     <button class="pill danger" id="logout">Log out</button></div>
     <p class="dim" style="font-size:12.5px;margin:8px 0 0">Log out removes your access from this browser. Your models stay safe in your data repository.</p>`;
-  else el.innerHTML=`<div class="acct"><span class="acct-dot"></span><div><b>Not logged in</b><small>Showing demo data.${LOCK?"":" Paste your access token under Advanced to connect."}</small></div>
+  else el.innerHTML=`<div class="acct"><span class="acct-dot"></span><div><b>Not logged in</b><small>Showing demo data.${LOCK?"":" Paste your access token under Developer settings to connect."}</small></div>
     ${LOCK?`<button class="pill primary" data-unlock>Log in</button>`:""}</div>`;
-  $("pw-sec").hidden=!gh.token;
+  $("pw-sec").hidden=!gh.token; $("dev-sec").hidden=!showDev(); $("unlock-token").hidden=!devMode();
 }
 function openSettings(advanced){
   $("gh-owner").value=gh.owner; $("gh-repo").value=gh.repo; $("gh-token").value="";
@@ -437,7 +444,7 @@ async function loadLock(){
 }
 function openUnlock(){
   if(!LOCK){openSettings();return}
-  openDlg("dlg-unlock"); $("unlock-pw").value=""; $("unlock-err").textContent=""; $("unlock-ok").disabled=false;
+  $("unlock-token").hidden=!devMode(); openDlg("dlg-unlock"); $("unlock-pw").value=""; $("unlock-err").textContent=""; $("unlock-ok").disabled=false;
   setTimeout(()=>$("unlock-pw").focus(),50);
 }
 $("unlock-form").onsubmit=async e=>{

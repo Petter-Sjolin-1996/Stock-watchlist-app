@@ -660,6 +660,91 @@
   }
   const FVA_KEY = x => x.version.json + "|" + x.quarter;
 
+  /* ---------- Key assumptions: full years, 2021 actuals to the last forecast year ----------
+     Columns 2021A–2025A (actuals file), 2026E (reported quarters + your forecast for the rest), 2027F– (your model).
+     Net sales and EBITDA expand into business areas when the model has more than one. */
+  function assumptionsCard(ctx) {
+    const { data, result, actuals, h, s } = ctx, A = actuals && actuals.annual, Q = actuals && actuals.quarterly;
+    const P = data.periods, L = data.lines, { curYear, qIdx } = curYearQuarters(P);
+    const pctf = v => (v * 100).toFixed(1) + "%", open = ctx.assumpOpen || {}, names = segNames(ctx);
+    // one column per year: { y, kind: "A" | "E" | "F", i (model FY index for F) }
+    const byLabel = {};
+    const add = (key, fld) => seriesFor(key, ctx).forEach(x => { const c = byLabel[x.label] = byLabel[x.label] || { y: x.label }; c[fld] = x.actual == null && x.forecast == null ? null : (x.actual || 0) + (x.forecast || 0); c.split = c.split || x.split; c.hasA = c.hasA || x.actual != null; });
+    add("sales", "sales"); add("ebitda", "ebitda"); add("ebit", "ebit"); add("fcf", "fcf");
+    const cols = Object.values(byLabel).filter(c => +c.y >= 2021).sort((x, y) => +x.y - +y.y);
+    const fyIdx = {}; P.forEach((p, i) => { if (p.kind === "FY" && p.status.toLowerCase() === "forecast") fyIdx[p.label.replace(/^FY /, "")] = i; });
+    const repQ = qIdx.filter(i => isRep(P[i])), fcQ = qIdx.filter(i => !isRep(P[i]));
+    const aVal = (lab, y) => A ? A.value(lab, y) : null;
+    cols.forEach(c => {
+      if (curYear && c.y === curYear) {
+        c.kind = "E";
+        const qs = (k, mod) => repQ.reduce((t, i) => t + ((Q && Q.value(k, P[i].label)) || 0), 0) + fcQ.reduce((t, i) => t + (mod(i) || 0), 0);
+        c.capex = qs("capex", i => result.capex[i]);
+        const tax = qs("income tax", i => v0(L.tax, i)), pbt = qs("profit before tax", i => result.ebit[i] - v0(L.fin, i));
+        c.tax = pbt > 0 ? tax / pbt : null;
+      } else if (fyIdx[c.y] != null) {
+        c.kind = "F"; const i = fyIdx[c.y]; c.capex = result.capex[i]; c.tax = result.taxRate[i];
+      } else {
+        c.kind = "A"; c.capex = aVal("capex", c.y);
+        const tax = aVal("income tax", c.y), pbt = aVal("profit before tax", c.y); c.tax = tax != null && pbt > 0 ? tax / pbt : null;
+      }
+    });
+    const prevSales = c => { const k = cols.indexOf(c); return k > 0 ? cols[k - 1].sales : aVal("net sales", String(+c.y - 1)); };
+    // business areas per year (history from the Segments sheet, from 2024)
+    const seg = { sales: {}, ebitda: {} };
+    if (names.length) ["sales", "ebitda"].forEach(k => segYears(k, ctx).forEach(x => {
+      const o = {}; names.forEach(n => { o[n] = (x.act ? x.act[n] || 0 : 0) + (x.fc ? x.fc[n] || 0 : 0); }); o._other = x.other; seg[k][x.label] = o;
+    }));
+    const sv = (k, n, y) => seg[k][y] ? seg[k][y][n] : null;
+    // the current-year column is outdated once a later quarter than the model's basis has been reported
+    const qn = lab => { const m = /^Q([1-4])\s+(\d{4})$/.exec(String(lab || "")); return m ? +m[2] * 4 + +m[1] : null; };
+    const lr = s.lastReport, lastRepQ = repQ.length ? qn(P[repQ[repQ.length - 1]].label) : null;
+    const outdated = c => c.kind === "E" && lr && qn(lr.quarter) != null && lastRepQ != null && qn(lr.quarter) > lastRepQ && fcQ.some(i => qn(P[i].label) <= qn(lr.quarter));
+    const cell = (c, v, f) => `<td class="${outdated(c) ? "outdated " : ""}${c.kind === "A" ? "act" : ""}">${v == null || !isFinite(v) ? "<span class='dim'>–</span>" : f(v)}</td>`;
+    const m0 = v => h.fmt(Math.abs(v) < 0.5 ? 0 : v, 0), n0 = v => h.fmt(v, 0);
+    const row = (lab, f, fmt, cls) => [lab, cols.map(c => cell(c, f(c), fmt)), cls || ""];
+    const tog = (grp, lab) => names.length
+      ? `<button class="as-tog" data-action="assump-open" data-grp="${grp}" aria-expanded="${!!open[grp]}">${lab}<span class="chev" aria-hidden="true"></span></button>` : lab;
+    const rows = [];
+    rows.push(row(tog("sales", "Net sales, SEK m"), c => c.sales, n0, "strong"));
+    if (names.length && open.sales) {
+      names.forEach(n => {
+        rows.push(row(h.esc(n) + ", SEK m", c => sv("sales", n, c.y), n0, "sub"));
+        rows.push(row("Growth", c => { const a = sv("sales", n, c.y), b = sv("sales", n, String(+c.y - 1)); return a != null && b ? a / b - 1 : null; }, pctf, "sub2"));
+      });
+      if (cols.some(c => Math.abs((seg.sales[c.y] || {})._other || 0) >= 0.5)) rows.push(row("Eliminations, SEK m", c => seg.sales[c.y] ? seg.sales[c.y]._other : null, m0, "sub"));
+    }
+    rows.push(row("Sales growth", c => { const b = prevSales(c); return c.sales != null && b ? c.sales / b - 1 : null; }, pctf));
+    if (names.length) {
+      rows.push(row(tog("ebitda", "EBITDA, SEK m"), c => c.ebitda, n0, "strong"));
+      if (open.ebitda) {
+        names.forEach(n => {
+          rows.push(row(h.esc(n) + ", SEK m", c => sv("ebitda", n, c.y), n0, "sub"));
+          rows.push(row("Margin", c => { const e = sv("ebitda", n, c.y), x = sv("sales", n, c.y); return e != null && x ? e / x : null; }, pctf, "sub2"));
+        });
+        if (cols.some(c => Math.abs((seg.ebitda[c.y] || {})._other || 0) >= 0.5)) rows.push(row("Central costs, SEK m", c => seg.ebitda[c.y] ? seg.ebitda[c.y]._other : null, m0, "sub"));
+      }
+      rows.push(row("EBITDA margin", c => c.sales ? c.ebitda / c.sales : null, pctf));
+    } else {
+      rows.push(row("EBITDA margin", c => c.sales ? c.ebitda / c.sales : null, pctf, "strong"));
+    }
+    rows.push(row("EBIT margin", c => c.sales ? c.ebit / c.sales : null, pctf));
+    rows.push(row("Capex % of sales", c => c.sales && c.capex != null ? c.capex / c.sales : null, pctf));
+    rows.push(row("Tax rate", c => c.tax, pctf));
+    rows.push(row("Free cash flow, SEK m", c => c.fcf, n0, "strong"));
+    const inp = data.inputs, tv = String(inp.method || "").toLowerCase() === "terminal growth" ? `terminal growth ${pctf(inp.growth)}` : `exit multiple ${h.fmt(inp.multiple, 1)}x EV/EBITDA`;
+    const qName = i => P[i].label.slice(0, 2);
+    const eNote = curYear && repQ.length && fcQ.length ? `${curYear}E = ${repQ.length > 1 ? qName(repQ[0]) + "–" + qName(repQ[repQ.length - 1]) : qName(repQ[0])} reported + your ${fcQ.length > 1 ? qName(fcQ[0]) + "–" + qName(fcQ[fcQ.length - 1]) : qName(fcQ[0])} forecast.` : "";
+    const notes = ["A = actual, E = estimate, F = your forecast.", eNote, "Actual EBITDA is adjusted (excluding one-offs)."].filter(Boolean);
+    if (names.length) { const firstSeg = Object.keys(seg.sales).sort()[0]; if (firstSeg) notes.push(`Business areas from ${firstSeg}.`); }
+    const hdr = c => { const od = outdated(c);
+      return `<th class="${od ? "outdated " : ""}${c.kind === "A" ? "act" : ""}${c.kind === "E" ? " est" : ""}">${h.esc(c.y + c.kind)}${od ? `<small>Outdated · actuals reported ${h.esc(h.fmtDate(lr.date).replace(/ \d{4}$/, ""))}</small>` : ""}</th>`; };
+    return `<section class="card cp-chart"><h2>Key assumptions</h2><p class="sub">From your model. WACC ${pctf(inp.wacc)}, ${tv}.</p>
+        <div class="tbl-scroll"><table class="assump"><thead><tr><th>SEK m / %</th>${cols.map(hdr).join("")}</tr></thead>
+        <tbody>${rows.map(([lab, cells, cls]) => `<tr class="${cls}"><th>${lab}</th>${cells.join("")}</tr>`).join("")}</tbody></table></div>
+        <p class="as-note">${notes.join(" ")}</p></section>`;
+  }
+
   function render(el, ctx) {
     const { s, h, latest, data, result, versions, hasTemplate, connected } = ctx;
     const st = ctx.status || {};
@@ -739,34 +824,7 @@
       const P = data.periods, fc = P.map(p => p.status.toLowerCase() === "forecast");
       const yi = P.map((p, i) => i).filter(i => fc[i] && P[i].kind === "FY");
       html += safe("The valuation", h, () => valuationCard(ctx));
-      html += safe("Key assumptions", h, () => {
-      let html = "";
-
-      // key assumptions table
-      const cols = P.map((p, i) => i).filter(i => fc[i]);
-      const qi = lab => { const m = /^Q([1-4])\s+(\d{4})$/.exec(String(lab || "")); return m ? +m[2] * 4 + +m[1] : null; };
-      const lr = s.lastReport, out = new Set(cols.filter(i => lr && P[i].kind === "Q" && qi(P[i].label) != null && qi(P[i].label) <= qi(lr.quarter)));
-      let ci = 0;
-      const cell = (v, f) => { const i = cols[ci++ % cols.length]; return `<td class="${out.has(i) ? "outdated" : ""}">${v == null || !isFinite(v) ? "<span class='dim'>–</span>" : f(v)}</td>`; };
-      const pctf = v => (v * 100).toFixed(1) + "%";
-      const rows = [];
-      rows.push(["Net sales, SEK m", cols.map(i => cell(result.sales[i], v => h.fmt(v, 0))), "strong"]);
-      rows.push(["Sales growth", cols.map(i => { const prev = yi.indexOf(i) > 0 ? yi[yi.indexOf(i) - 1] : null; return cell(prev != null ? result.sales[i] / result.sales[prev] - 1 : null, pctf); })]);
-      data.ebitda.forEach(sg => {
-        const sv = data.sales.find(x => x.name === sg.name);
-        rows.push([`EBITDA margin ${h.esc(sg.name)}`, cols.map(i => cell(sv && sv.values[i] ? sg.values[i] / sv.values[i] : null, pctf))]);
-      });
-      rows.push(["EBITDA margin, group", cols.map(i => cell(result.sales[i] ? result.ebitda[i] / result.sales[i] : null, pctf)), "strong"]);
-      rows.push(["EBIT margin", cols.map(i => cell(result.sales[i] ? result.ebit[i] / result.sales[i] : null, pctf))]);
-      rows.push(["Capex % of sales", cols.map(i => cell(result.sales[i] ? result.capex[i] / result.sales[i] : null, pctf))]);
-      rows.push(["Tax rate", cols.map(i => cell(result.taxRate[i], pctf))]);
-      rows.push(["Free cash flow, SEK m", cols.map(i => cell(result.fcf[i], v => h.fmt(v, 0))), "strong"]);
-      const inp = data.inputs, tv = String(inp.method || "").toLowerCase() === "terminal growth" ? `terminal growth ${pctf(inp.growth)}` : `exit multiple ${h.fmt(inp.multiple, 1)}x EV/EBITDA`;
-      html += `<section class="card cp-chart"><h2>Key assumptions</h2><p class="sub">From your model. WACC ${pctf(inp.wacc)}, ${tv}.</p>
-        <div class="tbl-scroll"><table class="assump"><thead><tr><th>SEK m / %</th>${cols.map(i => `<th class="${out.has(i) ? "outdated" : ""}">${h.esc(P[i].label)}${out.has(i) ? `<small>Outdated values · actuals reported ${h.esc(h.fmtDate(lr.date).replace(/ \d{4}$/, ""))}</small>` : ""}</th>`).join("")}</tr></thead>
-        <tbody>${rows.map(([lab, cells, cls]) => `<tr class="${cls || ""}"><th>${lab}</th>${cells.join("")}</tr>`).join("")}</tbody></table></div></section>`;
-      return html;
-      });
+      html += safe("Key assumptions", h, () => assumptionsCard(ctx));
     } else if (latest && connected) {
       html += st.modelDataErr
         ? `<section class="card cp-chart">${errorBox(h, "Your model could not be loaded.", st.modelDataErr)}</section>`
@@ -778,5 +836,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.37", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.38", render, updateValuation, impliedWacc, fvaPopup };
 })();

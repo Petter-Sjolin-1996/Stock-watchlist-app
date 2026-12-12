@@ -1,4 +1,4 @@
-:root{--mm-version:"0.35"}
+:root{--mm-version:"0.36"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -521,3 +521,34 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 /* valuation card: toggle between value per share and implied return */
 .vc-head .vc-toggle{margin-left:auto}
 .vc-toggle button{padding:5px 12px;font-size:13px}
+/* Model history (v0.36) */
+.cp table.mh td,.cp table.mh th{vertical-align:top}
+.cp table.mh td:nth-child(3),.cp table.mh th:nth-child(3){text-align:left}
+.cp table.mh td.r,.cp table.mh th.r{text-align:right}
+.cp table.mh td.ev{white-space:normal;min-width:260px}
+.mh .ev b{font-weight:500}
+.mh .ev small{display:block;color:var(--muted);font-size:12.5px}
+.cp table.mh td.acts{text-align:right}
+.mh td.acts .link-btn+.link-btn{margin-left:18px}
+.cp table.mh tr.cmp td{background:#F7F8FB;white-space:normal}
+.mh .cmp-h{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 6px;font-size:14px}
+.mh .cmp-h b{font-weight:600}
+.mh .cmp-h .legend{margin-top:0}
+.fva-src{margin:0;color:var(--muted);font-size:14px}
+#fva .kc-bar{margin-bottom:10px}
+@media (max-width:700px){
+  .cp table.mh thead{display:none}
+  .cp table.mh,.cp table.mh tbody{display:block}
+  .cp table.mh tr{display:grid;grid-template-columns:1fr auto;column-gap:10px;border-bottom:1px solid var(--line);padding:6px 0}
+  .cp table.mh td{border:0;padding:3px 0}
+  .cp table.mh td:nth-child(3),.cp table.mh td:nth-child(6){display:none}
+  .cp table.mh td:nth-child(1){grid-column:1;grid-row:1;color:var(--muted)}
+  .cp table.mh td:nth-child(4){grid-column:2;grid-row:1}
+  .cp table.mh td:nth-child(5){grid-column:2;grid-row:2}
+  .cp table.mh td.ev{grid-column:1;grid-row:2;min-width:0}
+  .cp table.mh td.acts{grid-column:1/3;text-align:left}
+  .mh td.acts .link-btn+.link-btn{margin-left:14px}
+  .cp table.mh tr.cmp{display:block;padding:8px}
+  .cp table.mh tr.cmp td:first-child{display:none}
+  .cp table.mh tr.cmp td{display:block}
+}

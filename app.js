@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.29";
+const APP_VERSION="0.30";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -149,6 +149,7 @@ function renderStatus(){
   const el=$("data-status"); if(!el) return;
   const mErr=DS.models==="error"?` <b class="neg">Your models could not be loaded: ${esc(DS.modelsErr)}</b>`:"";
   if(MARKET) el.innerHTML=`Prices and key figures: end of day ${esc(fmtDate(MARKET.asOf))}, from Yahoo Finance (updated every weekday evening).${marketError?` <b class="neg">${esc(marketError)}</b>`:""}${mErr}`;
+  else if(!gh.token&&LOCK) el.innerHTML=`Showing demo data. <button class="link-btn sm" data-unlock>Unlock with your password</button> to load your prices and models.`;
   else el.innerHTML=marketError?`<b class="neg">${esc(marketError)}</b> Showing demo data.`:"Showing demo data. Connect GitHub under Settings to load real prices.";
 }
 
@@ -264,7 +265,7 @@ function renderAddList(){
 
 /* ---------- dialogs ---------- */
 function openDlg(id){closeAll();$(id).classList.add("open");$("scrim").classList.add("open")}
-function closeAll(){["dlg-new","dlg-manage","dlg-add","dlg-settings","dlg-review","dlg-fva","scrim"].forEach(i=>$(i).classList.remove("open"));toggleMenu(false)}
+function closeAll(){["dlg-new","dlg-manage","dlg-add","dlg-settings","dlg-unlock","dlg-review","dlg-fva","scrim"].forEach(i=>$(i).classList.remove("open"));toggleMenu(false)}
 function manageView(step){
   const a=active(), n=a.tickers.length, b=$("manage-body");
   if(step===1){
@@ -376,6 +377,7 @@ function openSettings(){
   $("gh-owner").value=gh.owner; $("gh-repo").value=gh.repo; $("gh-token").value="";
   $("gh-token").placeholder=gh.token?"Saved. Paste a new token to replace it":"github_pat_…";
   $("gh-remove").hidden=!gh.token; $("gh-err").textContent=""; openDlg("dlg-settings");
+  renderPwSection(); if(!lockChecked) loadLock().then(renderPwSection);
 }
 $("settings-btn").onclick=openSettings;
 $("gh-save").onclick=async()=>{
@@ -387,6 +389,96 @@ $("gh-save").onclick=async()=>{
 };
 $("gh-remove").onclick=()=>{gh.token="";try{localStorage.setItem(GH_KEY,JSON.stringify(gh));localStorage.removeItem(MKT_KEY)}catch(e){}
   MARKET=null;marketError="";MODEL_INDEX=[];TEMPLATES=new Set();closeAll();renderAll();toast("Token removed. Showing demo data.")};
+
+/* ---------- password unlock ----------
+   token-lock.json in this (public) app repo holds the access token encrypted with a password
+   (PBKDF2-SHA256, 600 000 iterations, then AES-256-GCM; random salt and IV). On a browser with no
+   token, typing the password decrypts it and stores it like a pasted token. Settings creates the file. */
+const LOCK_FILE="token-lock.json", LOCK_ITER=600000, APP_REPO="Petter-Sjolin-1996/Stock-watchlist-app", APP_BRANCH="main";
+let LOCK=null, lockChecked=false, lockJson="";
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function lockKey(pw,salt,iter){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw.normalize("NFC")),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:iter},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function encryptToken(token,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)), iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await lockKey(pw,salt,LOCK_ITER),new TextEncoder().encode(token));
+  return {format:"mr-market-token-lock",version:1,kdf:"PBKDF2-SHA256",iterations:LOCK_ITER,cipher:"AES-256-GCM",
+    salt:b64(salt),iv:b64(iv),ciphertext:b64(ct),owner:gh.owner,repo:gh.repo,created:new Date().toISOString().slice(0,10)};
+}
+async function decryptToken(lock,pw){
+  const key=await lockKey(pw,unb64(lock.salt),lock.iterations||LOCK_ITER);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(lock.iv)},key,unb64(lock.ciphertext));
+  return new TextDecoder().decode(pt);
+}
+async function loadLock(){
+  try{
+    const r=await fetch(`${LOCK_FILE}?t=${Date.now()}`,{cache:"no-store"});
+    const d=r.ok?await r.json():null;
+    LOCK=d&&d.format==="mr-market-token-lock"&&d.salt&&d.iv&&d.ciphertext?d:null;
+  }catch(e){LOCK=null}
+  lockChecked=true; renderStatus(); return LOCK;
+}
+function openUnlock(){
+  if(!LOCK){openSettings();return}
+  openDlg("dlg-unlock"); $("unlock-pw").value=""; $("unlock-err").textContent=""; $("unlock-ok").disabled=false;
+  setTimeout(()=>$("unlock-pw").focus(),50);
+}
+$("unlock-form").onsubmit=async e=>{
+  e.preventDefault();
+  const pw=$("unlock-pw").value; if(!pw){$("unlock-err").textContent="Type your password.";return}
+  if(!window.crypto||!crypto.subtle){$("unlock-err").textContent="This browser can't decrypt here. Use a token instead.";return}
+  $("unlock-ok").disabled=true; $("unlock-ok").textContent="Unlocking…"; $("unlock-err").textContent="";
+  let token="";
+  try{token=await decryptToken(LOCK,pw)}catch(err){}
+  $("unlock-ok").disabled=false; $("unlock-ok").textContent="Unlock";
+  if(!token){$("unlock-err").textContent="Wrong password. Try again.";$("unlock-pw").select();return}
+  gh={owner:LOCK.owner||gh.owner,repo:LOCK.repo||gh.repo,token};
+  try{localStorage.setItem(GH_KEY,JSON.stringify(gh))}catch(e){}
+  closeAll(); toast("Unlocked. Loading your data…");
+  const ok=await loadMarket(false); loadModels();
+  if(ok) toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);
+};
+$("unlock-token").onclick=openSettings;
+document.addEventListener("click",e=>{if(e.target.closest("[data-unlock]")){e.preventDefault();openUnlock()}});
+
+function renderPwSection(){
+  $("pw-status").textContent=!lockChecked?"Checking for a password…":
+    LOCK?`A password is set (created ${LOCK.created||"earlier"}). On a new device or in a private window, type it instead of pasting the token. Set a new one below to change it.`:
+    "Set a password so that on a new device or in a private window you only type the password instead of pasting the token.";
+  $("pw-form").hidden=false; $("pw-result").hidden=true; $("pw-new").value=""; $("pw-new2").value=""; $("pw-err").textContent="";
+}
+$("pw-make").onclick=async()=>{
+  const token=$("gh-token").value.trim()||gh.token, pw=$("pw-new").value, pw2=$("pw-new2").value;
+  const err=m=>{$("pw-err").textContent=m};
+  if(!token) return err("Paste your token above first, then set the password.");
+  if(pw.length<16) return err("Use at least 16 characters. Four or more random words work well.");
+  if(pw!==pw2) return err("The two passwords are not the same.");
+  if(!window.crypto||!crypto.subtle) return err("This browser can't encrypt here.");
+  $("pw-make").disabled=true; $("pw-make").textContent="Encrypting…"; err("");
+  try{
+    const lock=await encryptToken(token,pw);
+    if(await decryptToken(lock,pw)!==token) throw new Error("check failed");
+    lockJson=JSON.stringify(lock,null,2)+"\n";
+  }catch(e){err("Could not encrypt the token: "+(e.message||e));return}
+  finally{$("pw-make").disabled=false;$("pw-make").textContent="Create encrypted token"}
+  const exists=!!LOCK, base=`https://github.com/${APP_REPO}`;
+  const url=exists?`${base}/edit/${APP_BRANCH}/${LOCK_FILE}`:`${base}/new/${APP_BRANCH}?filename=${LOCK_FILE}&value=${encodeURIComponent(lockJson)}`;
+  $("pw-form").hidden=true; $("pw-result").hidden=false;
+  $("pw-result").innerHTML=`<p class="pw-ok"><b>Encrypted.</b> Last step: save it in the app repository on GitHub.</p>
+    <ol class="pw-steps">${exists?
+      `<li>Tap <b>Copy</b>.</li><li>Tap <b>Open GitHub</b>, select all the text in ${LOCK_FILE} and paste over it.</li><li>Tap <b>Commit changes</b>.</li>`:
+      `<li>Tap <b>Open GitHub</b>. The file ${LOCK_FILE} is already filled in.</li><li>Tap <b>Commit changes</b>.</li>`}</ol>
+    <p class="dim" style="font-size:12.5px;margin:8px 0 0">The password works about a minute after the commit, once GitHub Pages has published it. ${exists?"Your old password stops working at the same time.":""}</p>
+    <textarea class="field pw-blob" id="pw-blob" readonly rows="4" aria-label="Encrypted token">${esc(lockJson)}</textarea>
+    <div class="actions"><button class="pill" id="pw-copy">Copy</button><a class="pill primary" href="${esc(url)}" target="_blank" rel="noopener">Open GitHub</a></div>`;
+  $("pw-copy").onclick=async()=>{
+    try{await navigator.clipboard.writeText(lockJson);toast("Copied")}
+    catch(e){const t=$("pw-blob");t.focus();t.select();toast("Select all and copy")}
+  };
+};
 
 /* ---------- models in the data repo ----------
    models/index.json lists every upload (newest first); each upload has the original .xlsx and a .json
@@ -971,4 +1063,5 @@ route();
 loadMarket(false);
 loadModels();
 checkForUpdate();
+if(!gh.token) loadLock().then(l=>{if(l&&!gh.token&&!document.querySelector(".dialog.open")) openUnlock()});
 })();

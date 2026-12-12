@@ -1,4 +1,4 @@
-:root{--mm-version:"0.37"}
+:root{--mm-version:"0.38"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -213,6 +213,14 @@ table.assump thead th:first-child,table.versions thead th{text-align:left}
 table.assump tbody th{text-align:left;font-weight:400}
 table.assump td{text-align:right}
 table.assump tr.strong th,table.assump tr.strong td{font-weight:600}
+table.assump .as-tog{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font:inherit;font-weight:600;color:inherit}
+table.assump .as-tog .chev{width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+table.assump .as-tog[aria-expanded="true"] .chev{transform:translateY(2px) rotate(225deg)}
+table.assump .as-tog:focus-visible{outline:2px solid var(--navy,#1f3a68);outline-offset:3px;border-radius:3px}
+table.assump tr.sub th,table.assump tr.sub td,table.assump tr.sub2 th,table.assump tr.sub2 td{background:#f7f8fb}
+table.assump tr.sub th{padding-left:26px}
+table.assump tr.sub2 th{padding-left:42px;color:var(--muted)}
+table.assump tr.sub2 td{color:var(--muted)}
 table.versions td.file{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .link-btn{border:0;background:none;color:var(--blue);font-weight:500;padding:4px 6px}
 .link-btn:hover{text-decoration:underline}
@@ -556,3 +564,4 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
   .cp table.mh tr.cmp td:first-child{display:none}
   .cp table.mh tr.cmp td{display:block}
 }
+.cp-chart .as-note{margin:10px 0 0;color:var(--muted);font-size:13px}

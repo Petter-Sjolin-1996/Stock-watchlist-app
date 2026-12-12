@@ -687,5 +687,5 @@
     catch (e) { return { error: e.message || String(e) }; }
   }
 
-  window.MMModels = { VERSION: "0.37", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
+  window.MMModels = { VERSION: "0.38", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
 })();

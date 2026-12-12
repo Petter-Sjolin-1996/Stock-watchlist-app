@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.37";
+const APP_VERSION="0.38";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -514,7 +514,7 @@ const httpErr=st=>st===401?"GitHub did not accept the token (401). Check it unde
   st===403?"GitHub refused access (403). The token may lack access to the data repo, or the rate limit was reached.":
   st===404?"File not found (404).":`GitHub returned error ${st}.`;
 const netErr=e=>e&&e.name==="TypeError"?"No connection to GitHub. Check your internet connection.":(e&&e.message)||String(e);
-let chartMetric="sales", chartUnit="group", valMode="value"; const WACC_OVERRIDE={};
+let chartMetric="sales", chartUnit="group", valMode="value"; const WACC_OVERRIDE={}, ASSUMP_OPEN={};
 const safeT=t=>t.replace(/\s+/g,"-");
 const encPath=p=>p.split("/").map(encodeURIComponent).join("/");
 function latestModel(t){return MODEL_INDEX.find(m=>m.ticker===t&&!m.hidden)||null}
@@ -667,7 +667,7 @@ function companyCtx(){
   const t=currentCompany, lm=latestModel(t), data=lm?MODEL_DATA[lm.json]:null;
   let result=null; try{result=data?MMModels.computeValuation(data):null}catch(e){}
   return {s:info(t),connected:!!gh.token,hasTemplate:TEMPLATES.has(safeT(t)),
-    versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,unit:chartUnit,valMode,
+    versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,unit:chartUnit,valMode,assumpOpen:ASSUMP_OPEN,
     wacc:lm?WACC_OVERRIDE[lm.json]:undefined,h:{fmt,pct,esc,fmtDate,flag,daysTo},
     comparison:comparisonFor(t), apply:applyPreview(t),
     status:{models:DS.models,modelsErr:DS.modelsErr,actualsErr:ACT_ERR[t]||"",modelDataErr:lm?MODEL_ERR[lm.json]||"":""}};
@@ -707,6 +707,7 @@ $("view-company").addEventListener("click",async e=>{
     else if(a==="download-actuals"){toast("Downloading…");await downloadPath(actualsPath(t),`${safeT(t)}_historical_financials.xlsx`)}
     else if(a==="metric"){chartMetric=b.dataset.metric;renderCompany()}
     else if(a==="unit"){chartUnit=b.dataset.unit;renderCompany()}
+    else if(a==="assump-open"){const g=b.dataset.grp;ASSUMP_OPEN[g]=!ASSUMP_OPEN[g];renderCompany()}
     else if(a==="fva-open"){const k=b.dataset.key;FVA_OPEN[t]=FVA_OPEN[t]===k?null:k;renderCompany()}
     else if(a==="apply-actuals"){b.disabled=true;b.textContent="Applying…";try{await applyActuals(t)}catch(err){b.disabled=false;toast(err.message||String(err));renderCompany()}}
     else if(a==="fva-pop"){const p=MMCompany.fvaPopup(b.dataset.cat,companyCtx(),{quarter:b.dataset.q,data:MODEL_DATA[b.dataset.json]});

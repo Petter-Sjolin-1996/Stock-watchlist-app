@@ -197,10 +197,10 @@
       if (M.bubble) {
         const val = M.bubble === "margin" ? (x.sales ? total / x.sales : null) : x.eps;
         if (val != null && isFinite(val)) {
-          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = txt.length * 7 + 16, by = t - 30;
+          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = Math.min(txt.length * 6.6 + 18, bw * 0.86), by = t - 30;
           const isAct = x.actual != null && x.forecast == null;
-          g += `<rect x="${xc(i) - bwid / 2}" y="${by - 13}" width="${bwid}" height="20" rx="10" fill="${isAct ? NAVY : LIGHT}"/>` +
-               label(xc(i), by + 2, txt, { size: 11, weight: 500, fill: isAct ? "#fff" : NAVY });
+          g += `<rect x="${xc(i) - bwid / 2}" y="${by - 14}" width="${bwid}" height="22" rx="11" fill="none" stroke="${isAct ? NAVY : LIGHT}" stroke-width="1.5"/>` +
+               label(xc(i), by + 2, txt);
         }
       }
       g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)" });
@@ -219,7 +219,7 @@
              `<line x1="${xm + tw / 2 + 6}" x2="${x2}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<path d="M${x2 - 6},${ay - 3.5} L${x2},${ay} L${x2 - 6},${ay + 3.5}" fill="none" stroke="${color}" stroke-width="1"/>` +
              `<rect x="${xm - tw / 2}" y="${ay - 11}" width="${tw}" height="22" rx="11" fill="var(--surface)" stroke="${color}" stroke-width="1"/>` +
-             label(xm, ay + 4, txt, { size: 11.5, weight: 500, fill: color });
+             label(xm, ay + 4, txt, { weight: 500, fill: color });
       };
       seg(0, lastA, "var(--ink)", 0, 10);
       if (firstFc > 0) seg(lastA, lastF, NAVY, 10, 0);

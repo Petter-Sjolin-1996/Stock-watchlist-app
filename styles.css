@@ -1,4 +1,4 @@
-:root{--mm-version:"0.31"}
+:root{--mm-version:"0.32"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -506,3 +506,11 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 .pw-blob{margin-top:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;resize:none}
 #dlg-settings .link-btn.sm,#data-status .link-btn.sm{padding:0}
 #pw-result a.pill{text-decoration:none}
+/* settings (v0.32) */
+.acct{display:flex;align-items:center;gap:12px}
+.acct>div{flex:1;min-width:0}
+.acct small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.acct-dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
+.acct-dot.on{background:var(--up)}
+.adv summary{cursor:pointer;color:var(--blue);font-weight:500;font-size:14px}
+.adv .field{box-sizing:border-box}

@@ -20,6 +20,8 @@
     `<text x="${x}" y="${y}" text-anchor="${o.anchor || "middle"}" font-size="${o.size || 12}" font-weight="${o.weight || 400}" fill="${o.fill || "var(--ink)"}"${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${txt}</text>`;
 
   /* waterfall from cash flows to equity value (same look as the key chart) */
+  // very thin line from one waterfall box to the next, at the running total, so ups and downs are easy to follow
+  const connector = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="var(--muted)" stroke-width="0.6"/>`;
   function waterfall(steps, h, VW = W) {
     const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b;
     let run = 0, hi = 0;
@@ -33,6 +35,7 @@
       const top = y(Math.max(s.from, s.to)), bot = y(Math.min(s.from, s.to)), xc = l + bw * (i + 0.5), w = bw * 0.56;
       const color = s.total ? NAVY : s.value >= 0 ? LIGHT : RED;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${color}"/>`;
+      if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(s.to));
       g += label(xc, top - 7, h.fmt(s.value, 0));
       s.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 20 + j * 15, h.esc(part), { fill: "var(--muted)" }); });
     });
@@ -417,6 +420,7 @@
       const top = y(Math.max(x.from, x.to)), bot = x.total && zoom ? y(lo) : y(Math.min(x.from, x.to)), xc = l + bw * (i + 0.5), w = bw * 0.56;
       const col = x.total ? (x.start ? LIGHT : NAVY) : x.value >= 0 ? GREEN : REDB;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${col}"/>`;
+      if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(x.to));
       g += label(xc, top - 7, (x.total ? "" : x.value >= 0 ? "+" : "−") + h.fmt(Math.abs(x.value), dec));
       x.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 20 + j * 15, h.esc(part), { fill: "var(--muted)" }); });
     });

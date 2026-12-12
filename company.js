@@ -238,7 +238,7 @@
     const tabs = Object.entries(METRICS).map(([k2, m]) => `<button data-action="metric" data-metric="${k2}" aria-pressed="${k2 === key}">${m.name}</button>`).join("");
     const split = bars.find(x => x.split);
     const legend = `<span><i style="background:${NAVY}"></i>Actual</span><span><i style="background:${LIGHT}"></i>Your forecast</span>` +
-      (split ? `<span><i class="split"></i>${split.label}: reported + your forecast</span>` : "") +
+      (split ? `<span><i class="split"></i>Reported + your forecast</span>` : "") +
       (M.pill && bars.length ? `<span><i class="pill">${M.bubble === "eps" ? "X.XX" : "X%"}</i>${M.pill}</span>` : "");
     let body, notes = [];
     if (bars.length) { const kc = keyChart(bars, key, h); body = `<div class="kc-scroll">${kc.svg}</div>`; notes = kc.notes; }

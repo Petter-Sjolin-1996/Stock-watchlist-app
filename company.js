@@ -178,7 +178,7 @@
     // light grey background behind the actual years
     if (firstFc > 0) {
       g += `<rect x="${l}" y="0" width="${bw * firstFc}" height="${H - b + 4}" fill="${ACT_BG}" rx="6"/>`;
-      g += label(l + 12, 18, "ACTUAL", { anchor: "start", size: 11, weight: 600, fill: "var(--muted)", ls: ".06em" });
+      g += label(l + 12, 18, "ACTUAL", { anchor: "start", size: 11, weight: 600, fill: NAVY, ls: ".06em" });
       g += label(l + bw * firstFc + 12, 18, "YOUR FORECAST", { anchor: "start", size: 11, weight: 600, fill: NAVY, ls: ".06em" });
     } else if (firstFc === 0) {
       g += label(l + 12, 18, "YOUR FORECAST", { anchor: "start", size: 11, weight: 600, fill: NAVY, ls: ".06em" });

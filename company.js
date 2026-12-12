@@ -549,7 +549,7 @@
     <div class="cp-stats">
       <div class="stat"><small>Your implied value</small><b>${latest ? nf(latest.valuePerShare) : "–"}</b><span class="dim">${latest ? (latest.applied ? `incl. ${h.esc(latest.basis)} actuals` : "SEK per share") : loadingModels ? "loading…" : modelsFailed ? "could not load" : "no model yet"}</span></div>
       <div class="stat"><small>Share price</small><b>${s.price != null ? h.fmt(s.price) : "–"}</b><span class="${s.day >= 0 ? "pos" : "neg"}">${s.day != null ? h.pct(s.day, 2) + " today" : ""}</span></div>
-      <div class="stat ${up == null ? "" : up >= 0 ? "stat-up" : "stat-down"}"><small>Upside</small><b>${up == null ? "–" : h.pct(up)}</b><span class="dim">${up == null ? "" : up >= 0 ? "your value is above the price" : "your value is below the price"}</span></div>
+      <div class="stat ${up == null ? "" : up >= 0 ? "stat-up" : "stat-down"}"><small>Upside</small><b>${up == null ? "–" : h.pct(up)}</b><span class="dim">${up == null ? "" : `your value is ${h.fmt(Math.abs(latest.valuePerShare - s.price))} SEK ${latest.valuePerShare >= s.price ? "above" : "below"} the price`}</span></div>
       <div class="stat"><small>Implied return</small><b>${imp.text}</b><span class="dim">${imp.sub}</span></div>
     </div>`;
     // a new report since the model: short banner

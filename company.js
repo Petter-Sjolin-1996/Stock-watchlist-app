@@ -14,7 +14,7 @@
   const k = v => Math.abs(v) >= 1000 ? (v / 1000).toFixed(1).replace(/\.0$/, "") + "k" : Math.round(v).toString();
 
   /* ================= shared chart style ================= */
-  const NAVY = "#13307A", LIGHT = "#8FB6E8", RED = "#D9827C", ACT_BG = "#F3F4F6";
+  const NAVY = "#13307A", LIGHT = "#8FB6E8", GREY = "#B4BAC4", ACT_BG = "#F3F4F6";
   const W = 780, H = 340;
   const label = (x, y, txt, o = {}) =>
     `<text x="${x}" y="${y}" text-anchor="${o.anchor || "middle"}" font-size="${o.size || 12}" font-weight="${o.weight || 400}" fill="${o.fill || "var(--ink)"}"${o.ls ? ` letter-spacing="${o.ls}"` : ""}>${txt}</text>`;
@@ -33,7 +33,7 @@
     let g = `<line x1="${l}" x2="${W - r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
     bars.forEach((s, i) => {
       const top = y(Math.max(s.from, s.to)), bot = y(Math.min(s.from, s.to)), xc = l + bw * (i + 0.5), w = bw * 0.56;
-      const color = s.total ? NAVY : s.value >= 0 ? LIGHT : RED;
+      const color = s.total ? NAVY : s.value >= 0 ? LIGHT : GREY;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${color}"/>`;
       if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(s.to));
       g += label(xc, top - 7, h.fmt(s.value, 0));

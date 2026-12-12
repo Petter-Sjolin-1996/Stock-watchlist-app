@@ -23,7 +23,7 @@
   // very thin line from one waterfall box to the next, at the running total, so ups and downs are easy to follow
   const connector = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="var(--muted)" stroke-width="0.35"/>`;
   function waterfall(steps, h, VW = W) {
-    const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b;
+    const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b, FS = 10; // same font size as the key chart
     let run = 0, hi = 0;
     const bars = steps.map(s => {
       if (s.total) { run = s.value; hi = Math.max(hi, run); return { ...s, from: 0, to: s.value }; }
@@ -36,8 +36,8 @@
       const color = s.total ? NAVY : s.value >= 0 ? LIGHT : GREY;
       g += `<rect x="${xc - w / 2}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${color}"/>`;
       if (i < bars.length - 1) g += connector(xc + w / 2, xc + bw - w / 2, y(s.to));
-      g += label(xc, top - 7, h.fmt(s.value, 0));
-      s.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 20 + j * 15, h.esc(part), { fill: "var(--muted)" }); });
+      g += label(xc, top - 7, h.fmt(s.value, 0), { size: FS });
+      s.label.split("\n").forEach((part, j) => { g += label(xc, H - b + 18 + j * 13, h.esc(part), { fill: "var(--muted)", size: FS }); });
     });
     return `<div class="kc-scroll"><svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="From cash flows to equity value">${g}</svg></div>`;
   }

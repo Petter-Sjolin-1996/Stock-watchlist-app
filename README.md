@@ -52,3 +52,4 @@ Upload all changed files in one commit (Add file → Upload files), so GitHub Pa
 - v0.28: transfer sheet headings are fixed values written by Mr. Market (they never move away from their numbers); changing the latest reported quarter only switches that quarter to Actual. Q4 actuals can be applied (valuation date 31 Dec); rolling into the new year is a separate step.
 - v0.29: reads the historical file format 1.1 (acquired growth and currency in %).
 - v0.30: unlock with a password: Settings encrypts your token with a password you choose (PBKDF2 + AES-GCM) into token-lock.json in this repo; on a new device or in a private window Mr. Market asks for the password instead of the token. Pasting the token still works.
+- v0.31: password for unlocking needs at least 12 characters (was 16).

@@ -518,4 +518,6 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
 .acct-dot.on{background:var(--up)}
 .adv summary{cursor:pointer;color:var(--blue);font-weight:500;font-size:14px}
 .adv .field{box-sizing:border-box}
-
+/* valuation card: toggle between value per share and implied return */
+.vc-head .vc-toggle{margin-left:auto}
+.vc-toggle button{padding:5px 12px;font-size:13px}

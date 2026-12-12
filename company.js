@@ -292,10 +292,37 @@
       </div>`;
     return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%` + (s.priceDate ? ` · Share price as of ${h.fmtDate(s.priceDate)}` : ""), res };
   }
+  // two views, switched at the top of the card: "Value per share" (WACC slider, what-if) and
+  // "Implied return" (fixed: the discount rate at which your value equals today's share price)
   function valuationCard(ctx) {
-    const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
+    const { data, h, s } = ctx, mode = ctx.valMode === "return" ? "return" : "value";
+    const toggle = `<div class="seg vc-toggle" role="group" aria-label="Show">${[["value", "Value per share"], ["return", "Implied return"]]
+      .map(([m, t]) => `<button data-action="val-mode" data-mode="${m}" aria-pressed="${m === mode}">${t}</button>`).join("")}</div>`;
+    const head = `<div class="kc-title vc-head"><h2>Your valuation</h2><span class="unit">SEK m</span>${toggle}</div>`;
+    if (mode === "return") {
+      const imp = impliedWacc(ctx);
+      if (!imp.wacc) return `<section class="card cp-chart kc" id="valuation-card">${head}
+        <p class="dim">${h.esc(imp.error || "The implied return cannot be calculated")}</p></section>`;
+      const parts = valuationParts(ctx, imp.wacc), mcap = s.price * data.inputs.shares;
+      return `<section class="card cp-chart kc" id="valuation-card">${head}
+      <div class="vc-grid">
+        <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li>Present values at the implied return of ${(imp.wacc * 100).toFixed(1)}%${s.priceDate ? ` · Share price as of ${h.esc(h.fmtDate(s.priceDate))}` : ""}</li></ul></div>
+        <aside class="vc-panel">
+          <div class="vp-group">
+            <div class="vp-row"><span>Share price, SEK</span><b>${h.fmt(s.price)}</b></div>
+            <div class="vp-row"><span>Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
+            <div class="vp-row vp-total"><span>Market value, SEK m</span><b>${h.fmt(mcap, 0)}</b></div>
+          </div>
+          <div class="vp-wacc">
+            <div class="vp-row"><span>Implied annual return</span><b>${(imp.wacc * 100).toFixed(1)}%</b></div>
+            <p class="dim small vp-hint">What you would earn a year buying at today's price, if your forecasts come true. Your model's WACC is ${(data.inputs.wacc * 100).toFixed(1)}%.</p>
+          </div>
+        </aside>
+      </div></section>`;
+    }
+    const base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
     const parts = valuationParts(ctx, wacc);
-    return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>Your valuation</h2><span class="unit">SEK m</span></div>
+    return `<section class="card cp-chart kc" id="valuation-card">${head}
       <div class="vc-grid">
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li id="wf-note">${parts.note}</li></ul></div>
         <aside class="vc-panel">
@@ -305,9 +332,8 @@
             <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC">
             <div class="vp-scale"><span>${rg.min}%</span><span>${rg.max}%</span></div>
             <div class="vp-reset"><span class="dim small">Your model: ${(base * 100).toFixed(1)}%</span>
-              <span><button class="link-btn" data-action="wacc-implied" ${ctx.s.price ? "" : "disabled"}>Implied return</button><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
-            <p class="dim small vp-hint" id="wacc-hint">${(() => { const imp = ctx.wacc != null && ctx.s.price ? impliedWacc(ctx) : null;
-              return imp && imp.wacc && Math.abs(imp.wacc - wacc) < 1e-6 ? `Implied return at today's price: ${(wacc * 100).toFixed(1)}% a year` : "What-if only. Your model is not changed"; })()}</p>
+              <span><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
+            <p class="dim small vp-hint">What-if only. Your model is not changed</p>
           </div>
         </aside>
       </div></section>`;
@@ -327,7 +353,7 @@
   // fast update while dragging the slider: only the chart and the numbers are redrawn
   function updateValuation(root, ctx, wacc) {
     const card = root.querySelector("#valuation-card");
-    if (!card || !ctx.data) return;
+    if (!card || !ctx.data || !card.querySelector("#wacc-slider")) return;
     const parts = valuationParts(ctx, wacc), base = ctx.data.inputs.wacc;
     card.querySelector("#wf-chart").innerHTML = parts.chart;
     card.querySelector("#wf-calc").innerHTML = parts.calc;
@@ -335,9 +361,6 @@
     card.querySelector("#wacc-val").textContent = (wacc * 100).toFixed(1) + "%";
     const sl = card.querySelector("#wacc-slider"); if (Math.abs(+sl.value / 100 - wacc) > 1e-9) sl.value = (wacc * 100).toFixed(1);
     card.querySelector('[data-action="wacc-reset"]').disabled = Math.abs(wacc - base) < 1e-9;
-    const imp = ctx.s.price ? impliedWacc(ctx) : null;
-    card.querySelector("#wacc-hint").textContent = imp && imp.wacc && Math.abs(imp.wacc - wacc) < 1e-6
-      ? `Implied return at today's price: ${(wacc * 100).toFixed(1)}% a year` : "What-if only. Your model is not changed";
   }
 
   // every section is rendered on its own: if one fails, it shows an error instead of hiding the whole page

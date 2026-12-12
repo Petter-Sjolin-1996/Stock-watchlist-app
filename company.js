@@ -21,7 +21,7 @@
 
   /* waterfall from cash flows to equity value (same look as the key chart) */
   // very thin line from one waterfall box to the next, at the running total, so ups and downs are easy to follow
-  const connector = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="var(--muted)" stroke-width="0.6"/>`;
+  const connector = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="var(--muted)" stroke-width="0.35"/>`;
   function waterfall(steps, h, VW = W) {
     const W = VW, l = 10, r = 10, t = 34, b = 46, cw = W - l - r, ch = H - t - b;
     let run = 0, hi = 0;

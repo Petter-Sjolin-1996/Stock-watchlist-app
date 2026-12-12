@@ -185,6 +185,7 @@
         else if (lab.startsWith("net debt")) inputs.netDebt = num(v);
         else if (lab.startsWith("lease liabilities")) inputs.leases = num(v);
         else if (lab.startsWith("earn-outs")) inputs.other = num(v);
+        else if (lab.startsWith("equity investments")) inputs.investments = num(v);   // Nvidia: stakes in other companies, added to the value
         else if (lab.startsWith("shares outstanding")) inputs.shares = num(v);
         else if (lab.startsWith("share price")) inputs.price = num(v);
       } else if (section === "valuation") {
@@ -279,8 +280,8 @@
     out.tvYears = growth ? out.t[last] : out.t[last] + 0.5;
     out.pvTv = out.tv / Math.pow(1 + I.wacc, out.tvYears);
     out.ev = out.sumPv + out.pvTv;
-    out.netDebt = I.netDebt || 0; out.leases = I.leases || 0; out.other = I.other || 0;
-    out.equity = out.ev - out.netDebt - out.leases - out.other;
+    out.netDebt = I.netDebt || 0; out.leases = I.leases || 0; out.other = I.other || 0; out.investments = I.investments || 0;
+    out.equity = out.ev - out.netDebt - out.leases - out.other + out.investments;
     out.vps = out.equity / I.shares;
     return out;
   }
@@ -394,6 +395,7 @@
     if (!A || !A.quarterly) return { error: "No historical data" };
     const qv = k => A.quarterly.value(k, Q), S = A.segments;
     const bs = { netDebt: qv("net debt"), leases: qv("lease liabilities"), other: qv("earn-outs"), shares: qv("shares outstanding") };
+    if (model.inputs.investments != null) bs.investments = qv("equity investments");
     if (Object.values(bs).some(v => v == null)) return { error: `Balance sheet for ${Q} is missing in the historical data` };
     if (qv("net sales") == null) return { error: `Net sales for ${Q} are missing` };
     const clone = x => JSON.parse(JSON.stringify(x));
@@ -589,6 +591,14 @@
        earlier reported cells are filled in.
      opts.historyOnly: only the reported cells up to Q (used when you upload your own update).
      Reported cells that are empty or differ from the reported figures get the reported figures. */
+  // balance sheet items Mr. Market keeps up to date in a transfer sheet, from the historical file's quarter
+  const BS_NAMES = { netDebt: "Net debt", leases: "Lease liabilities", other: "Earn-outs & options", shares: "Shares outstanding", investments: "Equity investments" };
+  function balanceAt(A, Q) {
+    const qv = k => A.quarterly.value(k, Q);
+    return { netDebt: qv("net debt"), leases: qv("lease liabilities"), other: qv("earn-outs"), shares: qv("shares outstanding"), investments: qv("equity investments") };
+  }
+  // the quarter's last day for the date in the notes: calendar quarter ends, or the company's own (opts.quarterEnd, e.g. Nvidia "25 Oct 2026")
+  const quarterDay = (Q, opts) => opts && opts.quarterEnd ? opts.quarterEnd(Q) : { 1: "31 Mar", 2: "30 Jun", 3: "30 Sep", 4: "31 Dec" }[+Q[1]] + " " + Q.slice(3);
   async function applyQuarterToSheet(buf, A, Q, opts = {}) {
     const wb = await readWorkbook(buf), ws = await wb.sheet("Transfer sheet");
     if (!ws) return { error: 'No sheet called "Transfer sheet"' };
@@ -613,6 +623,7 @@
       else if (section === "inputs") {
         if (lab.startsWith("net debt")) inputs.netDebt = r; else if (lab.startsWith("lease liabilities")) inputs.leases = r;
         else if (lab.startsWith("earn-outs")) inputs.other = r; else if (lab.startsWith("shares outstanding")) inputs.shares = r;
+        else if (lab.startsWith("equity investments")) inputs.investments = r;
       }
     }
     if (!headerRow || !latestRow) return { error: "The transfer sheet layout was not recognised" };
@@ -622,15 +633,12 @@
     if (!opts.historyOnly && +Q[1] === 4 && !full) return { error: "At year-end this older transfer sheet needs to be updated by you", yearEnd: true };
     if (opts.historyOnly && full) {
       // the balance sheet belongs to Mr. Market: make it match the sheet's latest reported quarter
-      const qv = k => A.quarterly.value(k, Q);
-      const bs = { netDebt: qv("net debt"), leases: qv("lease liabilities"), other: qv("earn-outs"), shares: qv("shares outstanding") };
-      const day = { 1: "31 Mar", 2: "30 Jun", 3: "30 Sep", 4: "31 Dec" }[+Q[1]] + " " + Q.slice(3);
-      const names = { netDebt: "Net debt", leases: "Lease liabilities", other: "Earn-outs & options", shares: "Shares outstanding" };
+      const bs = balanceAt(A, Q), day = quarterDay(Q, opts);
       Object.entries(inputs).forEach(([k, r]) => {
         if (bs[k] == null) return;
         const cur = ws.cell("D", r);
         if (!cur.formula && num(cur.v) != null && Math.abs(num(cur.v) - bs[k]) < (k === "shares" ? 0.005 : 0.5)) return;
-        if (cur.formula) replaced.push(names[k]);
+        if (cur.formula) replaced.push(BS_NAMES[k]);
         edits["D" + r] = { v: bs[k] }; bsChanged[k] = bs[k];
         const note = ws.cell("E", r).v;
         if (typeof note === "string" && /\d{1,2} [A-Z][a-z]{2} \d{4}/.test(note)) edits["E" + r] = { s: note.replace(/\d{1,2} [A-Z][a-z]{2} \d{4}/, day) };
@@ -643,13 +651,10 @@
         if (fy !== +Q.slice(3)) return { error: `The sheet's fiscal year (${fy}) does not match ${Q}` };
         edits["D" + latestRow] = { s: Q.slice(0, 2) };
       }
-      const qv = k => A.quarterly.value(k, Q);
-      const bs = { netDebt: qv("net debt"), leases: qv("lease liabilities"), other: qv("earn-outs"), shares: qv("shares outstanding") };
-      if (Object.values(bs).some(v => v == null)) return { error: `The balance sheet for ${Q} is missing in the historical data` };
-      const day = { 1: "31 Mar", 2: "30 Jun", 3: "30 Sep", 4: "31 Dec" }[+Q[1]] + " " + Q.slice(3);
-      const names = { netDebt: "Net debt", leases: "Lease liabilities", other: "Earn-outs & options", shares: "Shares outstanding" };
+      const bs = balanceAt(A, Q), day = quarterDay(Q, opts);
+      if (Object.keys(inputs).some(k => bs[k] == null)) return { error: `The balance sheet for ${Q} is missing in the historical data` };
       Object.entries(inputs).forEach(([k, r]) => {
-        if (ws.cell("D", r).formula) replaced.push(names[k]);
+        if (ws.cell("D", r).formula) replaced.push(BS_NAMES[k]);
         edits["D" + r] = { v: bs[k] };
         const note = ws.cell("E", r).v;
         if (typeof note === "string" && /\d{1,2} [A-Z][a-z]{2} \d{4}/.test(note)) edits["E" + r] = { s: note.replace(/\d{1,2} [A-Z][a-z]{2} \d{4}/, day) };
@@ -687,5 +692,5 @@
     catch (e) { return { error: e.message || String(e) }; }
   }
 
-  window.MMModels = { VERSION: "0.38", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
+  window.MMModels = { VERSION: "0.39", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
 })();

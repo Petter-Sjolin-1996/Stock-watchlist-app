@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.38";
+const APP_VERSION="0.39";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -72,13 +72,29 @@ function placeholderHist(t,day){const r=rng(hash(t)+11),g=s=>(r()-0.45)*s;
   return [day,g(.06),g(.12),g(.2),g(.3),g(.35),g(.45),g(.9),g(1.2)]}
 function demoInfo(t){
   if(MODELS[t]){const m=MODELS[t],h=[m.day,null,null,null,null,m.price/HX.ytdStart-1,null,null,null];
-    return Object.assign({ticker:t,hist:h},m)}
+    return Object.assign({ticker:t,hist:h,currency:"SEK"},m)}
+  if(FOREIGN[t]){const f=FOREIGN[t];
+    return Object.assign({ticker:t,value:null,model:null,report:null,kpi:KPI_KEYS.map(()=>null),hist:HIST_KEYS.map(()=>null)},f)}
   const o=OMX.find(x=>x[0]===t); if(!o) return null;
   const real=REAL[t];
-  return {ticker:t,name:o[1],country:o[2],price:o[3],day:o[4],value:null,model:null,report:REPORTS[hash(t)%REPORTS.length],
+  return {ticker:t,name:o[1],country:o[2],currency:"SEK",price:o[3],day:o[4],value:null,model:null,report:REPORTS[hash(t)%REPORTS.length],
     kpi:real?real.kpi:placeholderKpi(t,o[3]),hist:real?real.hist:placeholderHist(t,o[4])};
 }
-const UNIVERSE=[["HTRO","Hexatronic Group"],...OMX.map(o=>[o[0],o[1]])];
+/* Companies listed outside Stockholm: own currency and, where it differs, the company's own fiscal year.
+   fiscal.lag = months the fiscal year runs behind the calendar year (Nvidia's year ends in late January, so
+   calendar 2026 = Nvidia's FY2027), fiscal.fyOffset = fiscal year number minus calendar year, fiscal.qEnd = how a
+   quarter's last day is set ("lastSunday": Nvidia closes its quarters on the last Sunday of Apr, Jul, Oct and Jan). */
+const FOREIGN={
+  NVDA:{name:"Nvidia",country:"US",currency:"USD",price:130.63,day:0,fiscal:{name:"Nvidia",lag:1,fyOffset:1,qEnd:"lastSunday"}}
+};
+const UNIVERSE=[["HTRO","Hexatronic Group"],...Object.entries(FOREIGN).map(([t,o])=>[t,o.name]),...OMX.map(o=>[o[0],o[1]])];
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+// last day of a reported quarter, e.g. "30 Sep 2026" (Hexatronic) or "25 Oct 2026" (Nvidia's Q3 FY2027 = calendar Q3 2026)
+function quarterEnd(fi,Q){
+  const q=+Q[1], y=+Q.slice(3), mi=q*3-1+((fi&&fi.lag)||0), yy=y+Math.floor(mi/12), mm=mi%12, d=new Date(yy,mm+1,0);
+  if(fi&&fi.qEnd==="lastSunday") d.setDate(d.getDate()-d.getDay());
+  return `${d.getDate()} ${MON[mm]} ${yy}`;
+}
 
 /* ---------- live market data: written nightly by the workflow in the private data repo ---------- */
 const GH_KEY="mm-github", MKT_KEY="mm-market";
@@ -95,7 +111,7 @@ function info(t){
   const m=MARKET.stocks&&MARKET.stocks[t];
   Object.assign(s,{price:null,day:null,kpi:KPI_KEYS.map(()=>null),hist:HIST_KEYS.map(()=>null),report:s.value!=null?s.report:null});
   if(!m) return withModel(withReports(s,null));
-  s.price=m.price??null; s.day=m.day??null; s.priceDate=m.date||MARKET.asOf||null;
+  s.price=m.price??null; s.day=m.day??null; s.priceDate=m.date||MARKET.asOf||null; if(m.currency) s.currency=m.currency;
   s.kpi=KPI_KEYS.map(k=>m.kpi&&m.kpi[k]!=null?m.kpi[k]:null);
   s.hist=HIST_KEYS.map(k=>m.hist&&m.hist[k]!=null?m.hist[k]:null);
   return withModel(withReports(s,m));
@@ -190,12 +206,14 @@ const nameCol={key:"name",label:"Company",sticky:true,val:s=>s.name.toLowerCase(
 const toolsCol={key:"tools",label:'<span class="vh">Remove</span>',cls:"col-tools",nosort:true,
   cell:s=>`<button class="icon-btn" data-remove="${esc(s.ticker)}" aria-label="Remove ${esc(s.name)} from list"><svg><use href="#i-trash"/></svg></button>`};
 const up=s=>s.value!=null&&s.price?s.value/s.price-1:null;
+// prices and values are in each company's own currency: a small code after the number for anything not in SEK
+const curTag=s=>s&&s.currency&&s.currency!=="SEK"?` <small class="dim cur">${esc(s.currency)}</small>`:"";
 const COLS={
  price:[nameCol,
   {key:"day",label:"Day change",val:s=>s.day==null||s.price==null?-Infinity:unit==="pct"?s.day:s.price-s.price/(1+s.day),
-   cell:s=>{if(s.day==null||s.price==null)return dash;const a=s.price-s.price/(1+s.day);return `<span class="${s.day>=0?'pos':'neg'}">${unit==="pct"?pct(s.day,2):(a>0?"+":"")+fmt(a)}</span>`}},
-  {key:"price",label:"Last price",val:s=>s.price??-Infinity,cell:s=>s.price==null?dash:`${fmt(s.price)}<br><small class="dim">${MARKET?(s.priceDate?"as of "+fmtDate(s.priceDate):""):"demo price"}</small>`},
-  {key:"value",label:"Your value",cls:"col-val",val:s=>s.value??-Infinity,cell:s=>s.value!=null?fmt(s.value):dash},
+   cell:s=>{if(s.day==null||s.price==null)return dash;const a=s.price-s.price/(1+s.day);return `<span class="${s.day>=0?'pos':'neg'}">${unit==="pct"?pct(s.day,2):(a>0?"+":"")+fmt(a)+curTag(s)}</span>`}},
+  {key:"price",label:"Last price",val:s=>s.price??-Infinity,cell:s=>s.price==null?dash:`${fmt(s.price)}${curTag(s)}<br><small class="dim">${MARKET?(s.priceDate?"as of "+fmtDate(s.priceDate):""):"demo price"}</small>`},
+  {key:"value",label:"Your value",cls:"col-val",val:s=>s.value??-Infinity,cell:s=>s.value!=null?fmt(s.value)+curTag(s):dash},
   {key:"upside",label:"Upside",val:s=>up(s)??-Infinity,cell:s=>{const u=up(s);if(u==null)return dash;
     const w=Math.min(Math.abs(u),.5)/.5*50;
     return `<span class="up-cell"><b class="${u>=0?'pos':'neg'}" style="font-weight:600">${pct(u)}</b><span class="gap-bar" aria-hidden="true"><span style="${u>=0?`left:50%;width:${w}%`:`right:50%;width:${w}%`};background:${u>=0?'var(--up)':'var(--down)'}"></span></span></span>`}},
@@ -206,9 +224,9 @@ const COLS={
   {key:"model",label:"Model",cls:"col-model",left:true,nosort:true,cell:s=>s.modelStatus&&s.modelStatus.kind==="update"?`<span class="status upd" title="${esc(s.modelStatus.text)}">${esc(s.modelStatus.short)}</span>`:`<span class="status ${s.value!=null?'ok':'none'}">${s.model||'No model yet'}</span>`},
   toolsCol],
  kpi:[nameCol,
-  ...[["mcap","Market cap",v=>fmt(v,0)+" MSEK",false],["dy","Dividend yield",v=>fmt(v*100)+"%",true],["vol","Volatility",v=>fmt(v*100)+"%",true],
+  ...[["mcap","Market cap",(v,s)=>s&&s.currency&&s.currency!=="SEK"?`${fmt(v,0)} ${s.currency} m`:fmt(v,0)+" MSEK",false],["dy","Dividend yield",v=>fmt(v*100)+"%",true],["vol","Volatility",v=>fmt(v*100)+"%",true],
       ["beta","Beta",v=>fmt(v),true],["pe","P/E",v=>fmt(v),true],["ps","P/S",v=>fmt(v),true],["pb","P/B",v=>fmt(v),true],["roe","ROE",v=>fmt(v*100)+"%",true]]
-   .map(([key,label,f,avg],i)=>({key,label,avg,val:s=>s.kpi[i]??-Infinity,raw:s=>s.kpi[i],fmt:f,cell:s=>s.kpi[i]==null?dash:f(s.kpi[i])})),
+   .map(([key,label,f,avg],i)=>({key,label,avg,val:s=>s.kpi[i]??-Infinity,raw:s=>s.kpi[i],fmt:f,cell:s=>s.kpi[i]==null?dash:f(s.kpi[i],s)})),
   toolsCol],
  hist:[nameCol,
   ...["1 day","1 week","1 month","3 months","6 months","YTD","1 year","3 years","5 years"]
@@ -249,13 +267,13 @@ function toggleMenu(open){const m=$("list-menu");const o=open??!m.classList.cont
 function resRow(t,n){
   const s=info(t), inList=active().tickers.includes(t);
   return `<div class="res"><div style="display:flex;gap:10px;align-items:center">${flag(s.country)}<div><b style="font-weight:500">${esc(n)}</b><small>${esc(t)}${s.value!=null?' / your model':''}</small></div></div>
-    <span>${s.price!=null?fmt(s.price):"–"}</span>${inList?'<span class="in">In list</span>':`<button class="add-sm" data-add="${esc(t)}">Add</button>`}</div>`;
+    <span>${s.price!=null?fmt(s.price)+curTag(s):"–"}</span>${inList?'<span class="in">In list</span>':`<button class="add-sm" data-add="${esc(t)}">Add</button>`}</div>`;
 }
 function renderResults(){
   const q=$("search").value.trim(), r=$("results");
   if(!q){r.classList.remove("open");return}
   const hits=UNIVERSE.filter(([t,n])=>(n+" "+t).toLowerCase().includes(q.toLowerCase())).slice(0,12);
-  r.innerHTML=hits.length?hits.map(h=>resRow(...h)).join(""):`<div class="res"><span class="dim">No company matches "${esc(q)}". This version covers OMX Stockholm 30 and your models.</span></div>`;
+  r.innerHTML=hits.length?hits.map(h=>resRow(...h)).join(""):`<div class="res"><span class="dim">No company matches "${esc(q)}". This version covers OMX Stockholm 30, Nvidia and your models.</span></div>`;
   r.classList.add("open");
 }
 function renderAddList(){
@@ -589,6 +607,7 @@ function showCompany(t){
 }
 const LOADING=new Set();
 const actualsPath=t=>`actuals/${safeT(t)}_actuals.xlsx`;
+const qOpts=t=>({quarterEnd:Q=>quarterEnd((FOREIGN[t]||{}).fiscal,Q)});
 // a failed load is never remembered as "no data": it shows an error and is retried (after 20 s or on "Try again")
 async function ensureActuals(t){
   if(ACTUALS[t]!==undefined||LOADING.has("A:"+t)||!gh.token) return;
@@ -628,7 +647,7 @@ async function downloadTemplate(t){
     if(A&&A.quarterly){
       const buf=await blob.arrayBuffer(), parsed=await MMModels.parseTransferSheet(buf,null), cur=parsed.model&&parsed.model.basis;
       const lastQ=A.quarterly.periods.filter(Q=>qIndex(Q)!=null&&A.quarterly.value("net sales",Q)!=null).pop();
-      if(cur&&lastQ&&qIndex(lastQ)>qIndex(cur)&&+lastQ[1]!==4){const ed=await MMModels.applyQuarterToSheet(buf,A,lastQ); if(ed.bytes) blob=ed.bytes}
+      if(cur&&lastQ&&qIndex(lastQ)>qIndex(cur)&&+lastQ[1]!==4){const ed=await MMModels.applyQuarterToSheet(buf,A,lastQ,qOpts(t)); if(ed.bytes) blob=ed.bytes}
     }
   }catch(e){console.error("template refresh",e)}
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
@@ -668,7 +687,7 @@ function companyCtx(){
   let result=null; try{result=data?MMModels.computeValuation(data):null}catch(e){}
   return {s:info(t),connected:!!gh.token,hasTemplate:TEMPLATES.has(safeT(t)),
     versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,unit:chartUnit,valMode,assumpOpen:ASSUMP_OPEN,
-    wacc:lm?WACC_OVERRIDE[lm.json]:undefined,h:{fmt,pct,esc,fmtDate,flag,daysTo},
+    wacc:lm?WACC_OVERRIDE[lm.json]:undefined,h:{fmt,pct,esc,fmtDate,flag,daysTo},cur:(info(t)||{}).currency||"SEK",fiscal:(FOREIGN[t]||{}).fiscal||null,
     comparison:comparisonFor(t), apply:applyPreview(t),
     status:{models:DS.models,modelsErr:DS.modelsErr,actualsErr:ACT_ERR[t]||"",modelDataErr:lm?MODEL_ERR[lm.json]||"":""}};
 }
@@ -811,7 +830,7 @@ function renderReview(){
   if(applying){const ch=rollChain(res.model,ACTUALS[t],P.behind.list); if(!ch.error) rv=ch.result}
   if(rv&&t){
     const r=rv, up=s.price?r.vps/s.price-1:null;
-    h+=`<div class="rv-stats"><div><small>Your value${applying?` (incl. ${esc(P.behind.list[P.behind.list.length-1].split(" ")[0])})`:""}</small><b>${fmt(r.vps)}</b></div><div><small>Share price</small><b>${s.price!=null?fmt(s.price):"–"}</b></div>
+    h+=`<div class="rv-stats"><div><small>Your value${applying?` (incl. ${esc(P.behind.list[P.behind.list.length-1].split(" ")[0])})`:""}</small><b>${fmt(r.vps)}${curTag(s)}</b></div><div><small>Share price</small><b>${s.price!=null?fmt(s.price)+curTag(s):"–"}</b></div>
       <div><small>Upside</small><b class="${up==null?"":up>=0?"pos":"neg"}">${up==null?"–":pct(up)}</b></div>
       <div><small>vs last version</small><b>${prev&&prev.valuePerShare?`<span class="${r.vps>=prev.valuePerShare?"pos":"neg"}">${pct(r.vps/prev.valuePerShare-1)}</span>`:"<span class='dim'>first</span>"}</b></div></div>`;
   }
@@ -853,7 +872,7 @@ async function saveModel(){
       model=ch.model; result=ch.result;
       let fileIssue="";
       for(const Q of P.behind.list){
-        const ed=await MMModels.applyQuarterToSheet(fileBuf,A,Q);
+        const ed=await MMModels.applyQuarterToSheet(fileBuf,A,Q,qOpts(t));
         if(ed.error){fileIssue=ed.error;break}
         if(ed.bytes) fileBuf=await ed.bytes.arrayBuffer();
       }
@@ -862,7 +881,7 @@ async function saveModel(){
     } else if(A&&model.periods.some(p=>String(p.status).toLowerCase()==="actual")&&A.quarterly.value("net sales",model.basis)!=null){
       // template 1.2 at the latest quarter: fill in empty reported cells and Mr. Market's balance sheet
       try{
-        const ed=await MMModels.applyQuarterToSheet(buf,A,model.basis,{historyOnly:true});
+        const ed=await MMModels.applyQuarterToSheet(buf,A,model.basis,Object.assign({historyOnly:true},qOpts(t)));
         if(ed.bytes){
           fileBuf=await ed.bytes.arrayBuffer();
           if(ed.bsChanged&&Object.keys(ed.bsChanged).length) Object.assign(model.inputs,ed.bsChanged);
@@ -930,7 +949,7 @@ async function applyActuals(t){
   try{
     const raw=await ghApi("/contents/"+encPath(lm.xlsx),{headers:{Accept:"application/vnd.github.raw+json"}});
     if(!raw.ok) throw new Error(httpErr(raw.status));
-    const ed=await MMModels.applyQuarterToSheet(await raw.arrayBuffer(),A,Q);
+    const ed=await MMModels.applyQuarterToSheet(await raw.arrayBuffer(),A,Q,qOpts(t));
     if(ed.error) fileIssue=ed.error; else {bytes=ed.bytes; if(ed.replaced&&ed.replaced.length) replacedNote=`${ed.replaced.join(", ")} ${ed.replaced.length>1?"were":"was"} linked in your file and now shows the reported figure`}
   }catch(e){fileIssue=netErr(e)}
   const now=new Date(), stamp=now.toISOString().replace(/[-:]/g,"").slice(0,15), base=`models/${safeT(t)}/${stamp}`;
@@ -975,8 +994,8 @@ function modelStatus(entry,s){
   }
   if(nr){const n=daysTo(nr.date);return {kind:"ok",text:`Up to date · ${nr.quarter} report in ${n} day${n===1?"":"s"}`,short:`Based on ${entry.basis}`}}
   // no report dates known: estimate from the calendar (reports come within ~2 months of quarter end)
-  const q=((bq-1)%4)+1, y=Math.floor((bq-1)/4), nq=q===4?1:q+1, ny=q===4?y+1:y;
-  if(TODAY>new Date(new Date(ny,nq*3,0).getTime()+60*864e5)) return {kind:"update",text:`A new report is likely out · your model is based on ${entry.basis}`,short:"New report likely out"};
+  const q=((bq-1)%4)+1, y=Math.floor((bq-1)/4), nq=q===4?1:q+1, ny=q===4?y+1:y, lag=(FOREIGN[entry.ticker]&&FOREIGN[entry.ticker].fiscal&&FOREIGN[entry.ticker].fiscal.lag)||0;
+  if(TODAY>new Date(new Date(ny,nq*3+lag,0).getTime()+60*864e5)) return {kind:"update",text:`A new report is likely out · your model is based on ${entry.basis}`,short:"New report likely out"};
   return {kind:"ok",text:"Up to date",short:`Based on ${entry.basis}`};
 }
 function renderModelsPage(){

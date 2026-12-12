@@ -1,4 +1,4 @@
-:root{--mm-version:"0.38"}
+:root{--mm-version:"0.39"}
 :root{
   --bg:#F3F5F8; --surface:#FFFFFF; --ink:#16202A; --muted:#67727D; --line:#E2E6EB; --hover:#F6F8FB;
   --blue:#1B5FAA; --blue-dark:#154C89; --blue-soft:#E7EFF9;
@@ -565,3 +565,10 @@ table.assump th.outdated small{display:block;font-weight:500;font-size:11px;line
   .cp table.mh tr.cmp td{display:block}
 }
 .cp-chart .as-note{margin:10px 0 0;color:var(--muted);font-size:13px}
+/* v0.39: companies outside Sweden (currency code after prices) and fiscal-year hover notes */
+small.cur{font-size:.72em;letter-spacing:.02em}
+.has-tip{cursor:help}
+th.has-tip{text-decoration:underline dotted var(--muted);text-underline-offset:3px;text-decoration-thickness:1px}
+table.assump.dense{font-size:13px}
+table.assump.dense th,table.assump.dense td{padding:9px 6px}
+table.assump.dense thead th{font-size:12px}

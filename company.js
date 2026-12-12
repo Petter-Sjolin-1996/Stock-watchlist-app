@@ -246,7 +246,7 @@
     const foot = [...NOTES[key], ...(M.oneoff && bars.some(x => x.oneoff) ? ["* Includes one-offs (restructuring)"] : []), ...notes,
                   ...(actuals ? [] : ["No historical data yet for this company"])];
     return `<section class="card cp-chart kc">
-      <div class="kc-title"><h2>Actual vs forecast</h2><span class="unit">${M.pct ? "%" : "SEK m"}</span></div>
+      <div class="kc-title"><h2>Key financials</h2><span class="unit">${M.pct ? "%" : "SEK m"}</span></div>
       <div class="kc-bar"><div class="seg kc-tabs" role="group" aria-label="Choose metric">${tabs}</div><div class="legend kc-legend">${legend}</div></div>
       ${body}
       <ul class="kc-notes">${foot.map(n => `<li>${h.esc(n)}</li>`).join("")}</ul>

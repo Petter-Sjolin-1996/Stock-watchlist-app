@@ -310,7 +310,7 @@
   function valuationCard(ctx) {
     const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
     const parts = valuationParts(ctx, wacc), be = breakEven(ctx);
-    return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>From cash flows to value</h2><span class="unit">SEK m</span></div>
+    return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>Your valuation</h2><span class="unit">SEK m</span></div>
       <div class="vc-grid">
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li id="wf-note">${parts.note}</li></ul></div>
         <aside class="vc-panel">

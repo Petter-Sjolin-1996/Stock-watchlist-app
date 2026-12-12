@@ -45,7 +45,7 @@
     ebitda: { name: "EBITDA", a: "adjusted ebitda", q: "adjusted ebitda", bubble: "margin" },
     ebit: { name: "EBIT", a: "ebit", q: "ebit", bubble: "margin", oneoff: true },
     ni: { name: "Net income", a: "net income", q: "net income", bubble: "eps", oneoff: true },
-    fcf: { name: "Free cash flow", a: "free cash flow, mr. market definition", q: "free cash flow, reported", arrows: true },
+    fcf: { name: "Free cash flow", a: "free cash flow, mr. market definition", q: "free cash flow, mr. market definition", qAlt: "free cash flow, reported", arrows: true },
     roic: { name: "ROIC", pct: true }
   };
   const NOTES = {
@@ -53,13 +53,22 @@
     ebitda: ["Actual years: adjusted EBITDA, excluding one-offs", "Forecast: EBITDA from your model", "Pills: EBITDA margin"],
     ebit: ["Actual years as reported, including one-offs", "Pills: EBIT margin"],
     ni: ["Forecast: EBIT minus financial costs and tax from your model", "Pills: earnings per share in SEK, forecast on today's share count"],
-    fcf: ["Actual years on the same definition as your forecast", "Reported quarters: operating cash flow minus capex"],
+    fcf: ["Actual years on the same definition as your forecast", "Reported quarters this year: same definition where available, otherwise operating cash flow minus capex"],
     roic: ["ROIC = EBITA after tax / operating capital, including goodwill",
            "Operating capital = working capital + tangible assets incl. right-of-use + intangible assets, at year end",
            "Forecast capital rolled forward with capex, depreciation, amortisation and working capital",
            "New leases assumed equal to lease depreciation; acquisitions after the last report not included"]
   };
   const v0 = (arr, i) => (arr && arr[i] != null ? arr[i] : 0);
+  // a reported quarter: "Reported" (template 1.0/1.1) or "Actual" (template 1.2, layout B)
+  const isRep = p => /^(reported|actual)$/i.test(String(p.status || "").trim());
+  // the model's current year = the year of its last quarter column. Template 1.2 also carries last year's
+  // four quarters, which are history (shown from the actuals file), so only this year's quarters build the split bar.
+  function curYearQuarters(P) {
+    const allQ = P.map((p, i) => i).filter(i => P[i].kind === "Q");
+    const curYear = allQ.length ? P[allQ[allQ.length - 1]].label.slice(-4) : null;
+    return { curYear, qIdx: allQ.filter(i => P[i].label.slice(-4) === curYear) };
+  }
   const taxRate = (tax, pbt) => (pbt > 0 ? Math.min(0.4, Math.max(0, tax / pbt)) : 0);
 
   function seriesFor(key, ctx) {
@@ -67,9 +76,9 @@
     if (key === "roic") return roicSeries(ctx);
     const M = METRICS[key], A = actuals && actuals.annual, Q = actuals && actuals.quarterly;
     const P = data ? data.periods : [], L = data ? data.lines : {};
-    const qIdx = P.map((p, i) => i).filter(i => P[i].kind === "Q");
-    const curYear = qIdx.length ? P[qIdx[0]].label.slice(3) : null;
+    const { curYear, qIdx } = curYearQuarters(P);
     const fcVal = (k, i) => k === "ni" ? (result.ebit[i] == null ? null : result.ebit[i] - v0(L.fin, i) - v0(L.tax, i)) : result[k][i];
+    const qVal = lab => { if (!Q) return null; const x = Q.value(M.q, lab); return x == null && M.qAlt ? Q.value(M.qAlt, lab) : x; };
     const bars = [];
     if (A) {
       const vals = A.get(M.a), sales = A.get("net sales"), eps = A.get("eps, diluted"), iac = A.get("items affecting comparability");
@@ -78,13 +87,24 @@
         bars.push({ label: y, actual: vals[i], forecast: null, sales: sales[i], eps: eps[i], oneoff: (iac[i] || 0) > 0 });
       });
     }
+    // a full year the annual sheet doesn't have yet (e.g. last year before the year-end report is added): sum its four quarters
+    if (Q && curYear) {
+      const lastY = bars.length ? +bars[bars.length - 1].label : 2020;
+      for (let y = lastY + 1; y < +curYear; y++) {
+        const labs = [1, 2, 3, 4].map(q => `Q${q} ${y}`), xs = labs.map(qVal);
+        if (xs.some(x => x == null)) continue;
+        const sum = k => labs.reduce((t, l) => t + (Q.value(k, l) || 0), 0);
+        bars.push({ label: String(y), actual: xs.reduce((a, b) => a + b, 0), forecast: null, sales: sum("net sales"), eps: sum("eps, diluted"),
+                    oneoff: labs.some(l => (Q.value("items affecting comparability", l) || 0) > 0) });
+      }
+    }
     if (data && result) {
       if (qIdx.length) {
         let act = 0, actSales = 0, actEps = 0, haveAct = true, fc = 0, fcSales = 0, fcNi = 0, anyFc = false, oneoff = false;
-        const hasRep = qIdx.some(i => P[i].status.toLowerCase() === "reported");
+        const hasRep = qIdx.some(i => isRep(P[i]));
         qIdx.forEach(i => {
-          if (P[i].status.toLowerCase() === "reported") {
-            const lab = P[i].label, x = Q ? Q.value(M.q, lab) : null;
+          if (isRep(P[i])) {
+            const lab = P[i].label, x = qVal(lab);
             if (x == null) haveAct = false;
             else { act += x; actSales += Q.value("net sales", lab) || 0; actEps += Q.value("eps, diluted", lab) || 0; }
             if ((Q && Q.value("items affecting comparability", lab) || 0) > 0) oneoff = true;
@@ -110,8 +130,7 @@
     if (!A) return bars;
     const roic = A.get("roic"), cap = A.get("operating capital"), lp = A.get("lease payments");
     const P = data ? data.periods : [], L = data ? data.lines : {};
-    const qIdx = P.map((p, i) => i).filter(i => P[i].kind === "Q");
-    const curYear = qIdx.length ? P[qIdx[0]].label.slice(3) : null;
+    const { curYear, qIdx } = curYearQuarters(P);
     let base = null, baseYear = null, leaseDep = 0;
     A.periods.forEach((y, i) => {
       if (+y < 2021 || (curYear && +y >= +curYear)) return;
@@ -124,7 +143,7 @@
     let ic = base, nopat = 0, hasAct = false, anyFc = false, nwcPrev = A.value("working capital", baseYear);
     qIdx.forEach(i => {
       const lab = P[i].label;
-      if (P[i].status.toLowerCase() === "reported" && Q) {
+      if (isRep(P[i]) && Q) {
         const ebita = Q.value("ebita (reported)", lab), tax = Q.value("income tax", lab), pbt = Q.value("profit before tax", lab);
         const capex = Q.value("capex", lab), dep = Q.value("depreciation", lab), am = Q.value("amortisation", lab), nwc = Q.value("working capital", lab);
         if (ebita != null) { nopat += ebita * (1 - taxRate(tax || 0, pbt || 0)); hasAct = true; }
@@ -239,7 +258,8 @@
     const { data, h, s } = ctx;
     const res = MMModels.computeValuation(withWacc(data, wacc));
     const fy = data.periods.filter(p => p.kind === "FY"), lastY = fy.length ? fy[fy.length - 1].label.slice(-2) : "";
-    const firstY = data.periods.length ? data.periods[0].label.slice(-4) : "";
+    const fcP = data.periods.filter(p => String(p.status).toLowerCase() === "forecast");
+    const firstY = fcP.length ? fcP[0].label.slice(-4) : "";
     const steps = [
       { label: `Cash flows\n${firstY}–${lastY}`, value: res.sumPv },
       { label: "Terminal\nvalue", value: res.pvTv },
@@ -648,5 +668,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.33", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.34", render, updateValuation, impliedWacc, fvaPopup };
 })();

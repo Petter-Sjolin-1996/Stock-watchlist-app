@@ -183,9 +183,13 @@
     } else if (firstFc === 0) {
       g += label(l + 12, 18, "YOUR FORECAST", { anchor: "start", size: 11, weight: 600, fill: NAVY, ls: ".06em" });
     }
+    // thin line under each section heading, from the first bar's left edge to the last bar's right edge
+    const bw66 = bw * 0.66, rule = (i0, i1, color) => i1 >= i0 ? `<line x1="${xc(i0) - bw66 / 2}" x2="${xc(i1) + bw66 / 2}" y1="27" y2="27" stroke="${color}" stroke-width="1"/>` : "";
+    if (firstFc > 0) g += rule(0, firstFc - 1, NAVY) + rule(firstFc, bars.length - 1, LIGHT);
+    else if (firstFc === 0) g += rule(0, bars.length - 1, LIGHT);
     g += `<line x1="${l}" x2="${W - r}" y1="${y(0)}" y2="${y(0)}" stroke="#C9CED6"/>`;
     bars.forEach((x, i) => {
-      const a = x.actual || 0, f = x.forecast || 0, total = a + f, w = bw * 0.66, x0 = xc(i) - w / 2;
+      const a = x.actual || 0, f = x.forecast || 0, total = a + f, w = bw66, x0 = xc(i) - w / 2;
       if (x.split && a >= 0 && f >= 0) {
         g += `<rect x="${x0}" y="${y(a)}" width="${w}" height="${Math.max(0, y(0) - y(a))}" fill="${NAVY}"><title>${x.label} reported: ${fmtV(a)}</title></rect>`;
         g += `<rect x="${x0}" y="${y(total)}" width="${w}" height="${Math.max(0, y(a) - y(total))}" fill="${LIGHT}"><title>${x.label} your forecast: ${fmtV(f)}</title></rect>`;

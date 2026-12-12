@@ -42,17 +42,17 @@
   /* ================= key chart: actual history + your forecast ================= */
   const METRICS = {
     sales: { name: "Revenue", a: "net sales", q: "net sales", arrows: true },
-    ebitda: { name: "EBITDA", a: "adjusted ebitda", q: "adjusted ebitda", bubble: "margin" },
-    ebit: { name: "EBIT", a: "ebit", q: "ebit", bubble: "margin", oneoff: true },
-    ni: { name: "Net income", a: "net income", q: "net income", bubble: "eps", oneoff: true },
+    ebitda: { name: "EBITDA", a: "adjusted ebitda", q: "adjusted ebitda", bubble: "margin", pill: "EBITDA margin" },
+    ebit: { name: "EBIT", a: "ebit", q: "ebit", bubble: "margin", pill: "EBIT margin", oneoff: true },
+    ni: { name: "Net income", a: "net income", q: "net income", bubble: "eps", pill: "EPS, SEK", oneoff: true },
     fcf: { name: "Free cash flow", a: "free cash flow, mr. market definition", q: "free cash flow, mr. market definition", qAlt: "free cash flow, reported", arrows: true },
     roic: { name: "ROIC", pct: true }
   };
   const NOTES = {
     sales: ["Net sales"],
-    ebitda: ["Actual years: adjusted EBITDA, excluding one-offs", "Forecast: EBITDA from your model", "Pills: EBITDA margin"],
-    ebit: ["Actual years as reported, including one-offs", "Pills: EBIT margin"],
-    ni: ["Forecast: EBIT minus financial costs and tax from your model", "Pills: earnings per share in SEK, forecast on today's share count"],
+    ebitda: ["Actual years: adjusted EBITDA, excluding one-offs", "Forecast: EBITDA from your model"],
+    ebit: ["Actual years as reported, including one-offs"],
+    ni: ["Forecast: EBIT minus financial costs and tax from your model", "EPS forecast on today's share count"],
     fcf: ["Actual years on the same definition as your forecast", "Reported quarters this year: same definition where available, otherwise operating cash flow minus capex"],
     roic: ["ROIC = EBITA after tax / operating capital, including goodwill",
            "Operating capital = working capital + tangible assets incl. right-of-use + intangible assets, at year end",
@@ -166,7 +166,7 @@
   function cagr(a, b, n) { return a > 0 && b > 0 && n > 0 ? Math.pow(b / a, 1 / n) - 1 : null; }
 
   function keyChart(bars, key, h) {
-    const M = METRICS[key], pctMode = !!M.pct;
+    const M = METRICS[key], pctMode = !!M.pct, FS = 10; // one font size for totals, years, pills and CAGR labels
     const l = 14, r = 14, t = M.arrows ? 92 : M.bubble ? 74 : 50, b = 34, cw = W - l - r, ch = H - t - b;
     const tot = bars.map(x => (x.actual || 0) + (x.forecast || 0));
     const hi = Math.max(0, ...tot) * 1.08 || 1, lo = Math.min(0, ...tot) * 1.05;
@@ -185,7 +185,7 @@
     }
     g += `<line x1="${l}" x2="${W - r}" y1="${y(0)}" y2="${y(0)}" stroke="#C9CED6"/>`;
     bars.forEach((x, i) => {
-      const a = x.actual || 0, f = x.forecast || 0, total = a + f, w = bw * 0.58, x0 = xc(i) - w / 2;
+      const a = x.actual || 0, f = x.forecast || 0, total = a + f, w = bw * 0.66, x0 = xc(i) - w / 2;
       if (x.split && a >= 0 && f >= 0) {
         g += `<rect x="${x0}" y="${y(a)}" width="${w}" height="${Math.max(0, y(0) - y(a))}" fill="${NAVY}"><title>${x.label} reported: ${fmtV(a)}</title></rect>`;
         g += `<rect x="${x0}" y="${y(total)}" width="${w}" height="${Math.max(0, y(a) - y(total))}" fill="${LIGHT}"><title>${x.label} your forecast: ${fmtV(f)}</title></rect>`;
@@ -193,17 +193,17 @@
         const top = y(Math.max(0, total)), bot = y(Math.min(0, total));
         g += `<rect x="${x0}" y="${top}" width="${w}" height="${Math.max(1, bot - top)}" fill="${x.actual != null && x.forecast == null ? NAVY : LIGHT}"><title>${x.label}: ${fmtV(total)}</title></rect>`;
       }
-      g += label(xc(i), total >= 0 ? y(total) - 7 : y(total) + 16, fmtV(total) + (M.oneoff && x.oneoff ? "*" : ""));
+      g += label(xc(i), total >= 0 ? y(total) - 7 : y(total) + 15, fmtV(total) + (M.oneoff && x.oneoff ? "*" : ""), { size: FS });
       if (M.bubble) {
         const val = M.bubble === "margin" ? (x.sales ? total / x.sales : null) : x.eps;
         if (val != null && isFinite(val)) {
-          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = Math.min(txt.length * 6.6 + 18, bw * 0.86), by = t - 30;
+          const txt = M.bubble === "margin" ? (val * 100).toFixed(1) + "%" : val.toFixed(2), bwid = w, by = t - 30;
           const isAct = x.actual != null && x.forecast == null;
-          g += `<rect x="${xc(i) - bwid / 2}" y="${by - 14}" width="${bwid}" height="22" rx="11" fill="none" stroke="${isAct ? NAVY : LIGHT}" stroke-width="1.5"/>` +
-               label(xc(i), by + 2, txt);
+          g += `<rect x="${xc(i) - bwid / 2}" y="${by - 12}" width="${bwid}" height="18" rx="9" fill="none" stroke="${isAct ? NAVY : LIGHT}" stroke-width="1.2"/>` +
+               label(xc(i), by + 0.5, txt, { size: FS });
         }
       }
-      g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)" });
+      g += label(xc(i), H - b + 20, x.label, { fill: "var(--muted)", size: FS });
     });
     // CAGR arrows: thin, separated, line broken around the label
     const notes = [];
@@ -214,12 +214,12 @@
         const n = +bars[i1].label - +bars[i0].label, c = cagr(tot[i0], tot[i1], n);
         const txt = c != null ? `CAGR ${c >= 0 ? "+" : ""}${(c * 100).toFixed(1)}%` : "CAGR n/a";
         if (c == null) notes.push(`CAGR n/a ${bars[i0].label}–${bars[i1].label}: a growth rate cannot be calculated from a negative or zero value`);
-        const ay = t - 46, x1 = xc(i0) + gapStart, x2 = xc(i1) - gapEnd, xm = (x1 + x2) / 2, tw = txt.length * 7 + 20;
+        const ay = t - 46, x1 = xc(i0) + gapStart, x2 = xc(i1) - gapEnd, xm = (x1 + x2) / 2, tw = txt.length * 5.8 + 16;
         g += `<line x1="${x1}" x2="${xm - tw / 2 - 6}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<line x1="${xm + tw / 2 + 6}" x2="${x2}" y1="${ay}" y2="${ay}" stroke="${color}" stroke-width="1"/>` +
              `<path d="M${x2 - 6},${ay - 3.5} L${x2},${ay} L${x2 - 6},${ay + 3.5}" fill="none" stroke="${color}" stroke-width="1"/>` +
-             `<rect x="${xm - tw / 2}" y="${ay - 11}" width="${tw}" height="22" rx="11" fill="var(--surface)" stroke="${color}" stroke-width="1"/>` +
-             label(xm, ay + 4, txt, { weight: 500, fill: color });
+             `<rect x="${xm - tw / 2}" y="${ay - 10}" width="${tw}" height="20" rx="10" fill="var(--surface)" stroke="${color}" stroke-width="1"/>` +
+             label(xm, ay + 3.5, txt, { weight: 500, fill: color, size: FS });
       };
       seg(0, lastA, "var(--ink)", 0, 10);
       if (firstFc > 0) seg(lastA, lastF, NAVY, 10, 0);
@@ -234,7 +234,8 @@
     const tabs = Object.entries(METRICS).map(([k2, m]) => `<button data-action="metric" data-metric="${k2}" aria-pressed="${k2 === key}">${m.name}</button>`).join("");
     const split = bars.find(x => x.split);
     const legend = `<span><i style="background:${NAVY}"></i>Actual</span><span><i style="background:${LIGHT}"></i>Your forecast</span>` +
-      (split ? `<span><i class="split"></i>${split.label}: reported + your forecast</span>` : "");
+      (split ? `<span><i class="split"></i>${split.label}: reported + your forecast</span>` : "") +
+      (M.pill && bars.length ? `<span><i class="pill">${M.bubble === "eps" ? "X.XX" : "X%"}</i>${M.pill}</span>` : "");
     let body, notes = [];
     if (bars.length) { const kc = keyChart(bars, key, h); body = `<div class="kc-scroll">${kc.svg}</div>`; notes = kc.notes; }
     else body = `<p class="dim kc-empty">${key === "roic" ? "ROIC needs historical balance sheet data for this company" : "No data to show yet"}</p>`;

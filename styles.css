@@ -249,7 +249,7 @@ table.versions td.file{color:var(--muted);max-width:260px;overflow:hidden;text-o
 .kc-tabs{flex-wrap:wrap}
 .kc-tabs button{padding:7px 14px;font-size:13.5px}
 .kc .legend i.split{background:linear-gradient(to top,#13307A 50%,#8FB6E8 50%)}
-.kc .legend i.pill{width:18px;border-radius:7px;background:#E6EAF2}
+.kc .legend i.pill{width:auto;height:auto;padding:1px 9px;border-radius:999px;border:1.5px solid #13307A;background:none;font-style:normal;font-size:12px;color:var(--ink);vertical-align:0}
 .kc-foot{display:flex;justify-content:flex-end;margin-top:6px}
 .kc-foot .ic{width:15px;height:15px;vertical-align:-3px;margin-right:6px}
 .kc-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}

@@ -264,6 +264,24 @@
     const g = String(data.inputs.method || "").toLowerCase() === "terminal growth" ? (data.inputs.growth || 0) : -1;
     return { min: Math.max(4, Math.ceil((g + 0.005) * 1000) / 10), max: 16 };
   }
+  // price vs value on one scale: price marker above the track, your value below, the gap shaded green (upside) or red (downside)
+  function priceValueScale(price, vps, up, h) {
+    if (!price || !(vps > 0)) return "";
+    const a = Math.min(price, vps), b = Math.max(price, vps), mid = (a + b) / 2, half = Math.max((b - a) * 1.4, mid * 0.15), lo = mid - half, hi = mid + half, pos = v => (v - lo) / (hi - lo) * 100;
+    const at = (v, cls, txt) => `<span class="pv-lab ${cls}" style="left:${pos(v).toFixed(2)}%">${txt}</span>`;
+    return `<div class="pv" role="img" aria-label="Share price SEK ${h.fmt(price)}, your value SEK ${h.fmt(vps)}">
+      <div class="pv-row">${at(price, "price", `Price ${h.fmt(price)}`)}</div>
+      <div class="pv-track"><span class="pv-gap ${up >= 0 ? "up" : "down"}" style="left:${pos(a).toFixed(2)}%;width:${(pos(b) - pos(a)).toFixed(2)}%"></span>
+        <span class="pv-dot price" style="left:${pos(price).toFixed(2)}%"></span><span class="pv-dot value" style="left:${pos(vps).toFixed(2)}%"></span></div>
+      <div class="pv-row">${at(vps, "value", `Your value ${h.fmt(vps)}`)}</div></div>`;
+  }
+  // slider track: green up to the break-even WACC (your value above today's price), grey above it
+  function breakEven(ctx) {
+    const imp = ctx.s.price ? impliedWacc(ctx) : null, rg = waccRange(ctx.data);
+    if (!imp) return { pct: null };
+    if (imp.wacc) return { pct: (imp.wacc * 100 - rg.min) / (rg.max - rg.min) * 100, wacc: imp.wacc };
+    return { pct: /above/.test(imp.error) ? 100 : 0 };
+  }
   function valuationParts(ctx, wacc) {
     const { data, h, s } = ctx;
     const res = MMModels.computeValuation(withWacc(data, wacc));
@@ -285,12 +303,13 @@
       <div class="vp-row"><span>÷ Shares outstanding, m</span><b>${h.fmt(data.inputs.shares)}</b></div>
       <div class="vp-row vp-total"><span>Value per share</span><b>SEK ${h.fmt(res.vps)}</b></div>
       <div class="vp-row"><span>Share price${s.priceDate ? `<small>as of ${h.fmtDate(s.priceDate)}</small>` : ""}</span><b>${price != null ? "SEK " + h.fmt(price) : "–"}</b></div>
-      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>`;
+      <div class="vp-row vp-up"><span>${up == null || up >= 0 ? "Upside" : "Downside"}</span><b class="${up == null || up === 0 ? "" : up > 0 ? "pos" : "neg"}">${up == null ? "–" : h.pct(up)}</b></div>` +
+      priceValueScale(price, res.vps, up, h);
     return { chart: waterfall(steps, h, 560), calc, note: `Present values at a WACC of ${(wacc * 100).toFixed(1)}%`, res };
   }
   function valuationCard(ctx) {
     const { data } = ctx, base = data.inputs.wacc, wacc = ctx.wacc != null ? ctx.wacc : base, rg = waccRange(data);
-    const parts = valuationParts(ctx, wacc);
+    const parts = valuationParts(ctx, wacc), be = breakEven(ctx);
     return `<section class="card cp-chart kc" id="valuation-card"><div class="kc-title"><h2>From cash flows to value</h2><span class="unit">SEK m</span></div>
       <div class="vc-grid">
         <div class="vc-chart"><div id="wf-chart">${parts.chart}</div><ul class="kc-notes"><li id="wf-note">${parts.note}</li></ul></div>
@@ -298,8 +317,9 @@
           <div id="wf-calc">${parts.calc}</div>
           <div class="vp-wacc">
             <div class="vp-row"><span>WACC</span><b id="wacc-val">${(wacc * 100).toFixed(1)}%</b></div>
-            <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC">
-            <div class="vp-scale"><span>${rg.min}%</span><span>${rg.max}%</span></div>
+            <input type="range" id="wacc-slider" min="${rg.min}" max="${rg.max}" step="0.1" value="${(wacc * 100).toFixed(1)}" aria-label="WACC"${be.pct != null ? ` class="be" style="--be:${be.pct.toFixed(2)}%"` : ""}>
+            <div class="vp-scale"><span>${rg.min}%</span>${be.wacc ? `<span class="vp-be" style="left:${be.pct.toFixed(2)}%">Break-even ${(be.wacc * 100).toFixed(1)}%</span>` : ""}<span>${rg.max}%</span></div>
+            ${be.pct != null ? `<p class="dim small vp-be-note"><span><i class="be-up"></i>Upside</span><span><i class="be-down"></i>Downside</span></p>` : ""}
             <div class="vp-reset"><span class="dim small">Your model: ${(base * 100).toFixed(1)}%</span>
               <span><button class="link-btn" data-action="wacc-implied" ${ctx.s.price ? "" : "disabled"}>Implied return</button><button class="link-btn" data-action="wacc-reset" ${Math.abs(wacc - base) < 1e-9 ? "disabled" : ""}>Reset</button></span></div>
             <p class="dim small vp-hint" id="wacc-hint">${(() => { const imp = ctx.wacc != null && ctx.s.price ? impliedWacc(ctx) : null;

@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.41";
+const APP_VERSION="0.42";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -640,16 +640,23 @@ async function downloadTemplate(t){
   const path=`templates/${safeT(t)}_transfer_sheet.xlsx`, name=`${safeT(t)}_transfer_sheet.xlsx`;
   const r=await ghApi("/contents/"+encPath(path),{headers:{Accept:"application/vnd.github.raw+json"}});
   if(!r.ok) throw new Error(r.status===404?"No transfer sheet for this company yet":httpErr(r.status));
-  let blob=new Blob([await r.arrayBuffer()]);
+  let blob=new Blob([await r.arrayBuffer()]), issue="";
   try{
     if(ACTUALS[t]===undefined) await ensureActuals(t);
     const A=ACTUALS[t];
     if(A&&A.quarterly){
-      const buf=await blob.arrayBuffer(), parsed=await MMModels.parseTransferSheet(buf,null), cur=parsed.model&&parsed.model.basis;
+      // bring the sheet up to the latest reported quarter, one quarter at a time; after a year-end report it moves into the new year
+      let buf=await blob.arrayBuffer();
+      const parsed=await MMModels.parseTransferSheet(buf,null), cur=parsed.model&&parsed.model.basis;
       const lastQ=A.quarterly.periods.filter(Q=>qIndex(Q)!=null&&A.quarterly.value("net sales",Q)!=null).pop();
-      if(cur&&lastQ&&qIndex(lastQ)>qIndex(cur)&&+lastQ[1]!==4){const ed=await MMModels.applyQuarterToSheet(buf,A,lastQ,qOpts(t)); if(ed.bytes) blob=ed.bytes}
+      if(cur&&lastQ) for(let q=qIndex(cur)+1;q<=qIndex(lastQ);q++){
+        const ed=await MMModels.applyQuarterToSheet(buf,A,qLabel(q),qOpts(t));
+        if(ed.error||ed.rollError){issue=ed.error||ed.rollError;break}
+        if(ed.bytes){buf=await ed.bytes.arrayBuffer();blob=new Blob([buf])}
+      }
     }
-  }catch(e){console.error("template refresh",e)}
+  }catch(e){console.error("template refresh",e);issue=e.message||String(e)}
+  if(issue) throw new Error(`The transfer sheet could not be brought up to date (${issue}). Nothing was downloaded.`);
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
@@ -875,9 +882,11 @@ async function saveModel(){
       for(const Q of P.behind.list){
         const ed=await MMModels.applyQuarterToSheet(fileBuf,A,Q,qOpts(t));
         if(ed.error){fileIssue=ed.error;break}
+        if(ed.rollError) fileIssue=ed.rollError;
+        if(ed.split&&ch.rolledInto){const x={model,result};useSplit(x,ed.split);model=x.model;result=x.result}
         if(ed.bytes) fileBuf=await ed.bytes.arrayBuffer();
       }
-      autoNote=`${P.behind.list.join(" and ")} actuals applied by Mr. Market on upload`+(fileIssue?` (the Excel file could not be updated: ${fileIssue})`:"");
+      autoNote=`${P.behind.list.join(" and ")} actuals applied by Mr. Market on upload`+(ch.rolledInto?`. ${yearRollNote(ch.rolledInto,model.yearRolled&&model.yearRolled.split)}`:"")+(fileIssue?` (the Excel file could not be updated: ${fileIssue})`:"");
       if(fileIssue) fileBuf=buf;
     } else if(A&&model.periods.some(p=>String(p.status).toLowerCase()==="actual")&&A.quarterly.value("net sales",model.basis)!=null){
       // template 1.2 at the latest quarter: fill in empty reported cells and Mr. Market's balance sheet
@@ -926,9 +935,9 @@ function quartersBehind(t,model){
   return out;
 }
 function rollChain(model,A,list){
-  let m=model, r=null;
-  for(const Q of list){r=MMModels.rollForward(m,A,Q); if(r.error) return {error:r.error}; m=r.model}
-  return r?{model:m,result:r.result}:{model,result:MMModels.computeValuation(model)};
+  let m=model, r=null, rolledInto=null;
+  for(const Q of list){r=MMModels.rollForward(m,A,Q); if(r.error) return {error:r.error}; m=r.model; if(r.rolledInto) rolledInto=r.rolledInto}
+  return r?{model:m,result:r.result,rolledInto}:{model,result:MMModels.computeValuation(model)};
 }
 function applyPreview(t){
   const lm=latestModel(t), A=ACTUALS[t], data=lm&&MODEL_DATA[lm.json];
@@ -951,7 +960,8 @@ async function applyActuals(t){
     const raw=await ghApi("/contents/"+encPath(lm.xlsx),{headers:{Accept:"application/vnd.github.raw+json"}});
     if(!raw.ok) throw new Error(httpErr(raw.status));
     const ed=await MMModels.applyQuarterToSheet(await raw.arrayBuffer(),A,Q,qOpts(t));
-    if(ed.error) fileIssue=ed.error; else {bytes=ed.bytes; if(ed.replaced&&ed.replaced.length) replacedNote=`${ed.replaced.join(", ")} ${ed.replaced.length>1?"were":"was"} linked in your file and now shows the reported figure`}
+    if(ed.error) fileIssue=ed.error; else {bytes=ed.bytes; if(ed.split&&r.rolledInto) useSplit(r,ed.split); if(ed.replaced&&ed.replaced.length) replacedNote=`${ed.replaced.join(", ")} ${ed.replaced.length>1?"were":"was"} linked in your file and now shows the reported figure`;
+      if(ed.rollError) replacedNote=[replacedNote,ed.rollError].filter(Boolean).join(". ")}
   }catch(e){fileIssue=netErr(e)}
   const now=new Date(), stamp=now.toISOString().replace(/[-:]/g,"").slice(0,15), base=`models/${safeT(t)}/${stamp}`;
   const msg=`${Q} actuals applied by Mr. Market (${t})`;
@@ -961,7 +971,7 @@ async function applyActuals(t){
   const data2=Object.assign(r.model,{ticker:t,fileName:lm.fileName,uploadedAt:now.toISOString(),applied:true,appliedFrom:lm.json});
   await putFile(jsonPath,b64text(JSON.stringify(data2)),msg);
   const idx=await getJson("models/index.json"), list=(idx.data&&idx.data.models)||[], s0=info(t);
-  const note=`${Q} actuals applied by Mr. Market. Your own DCF sheets are unchanged`+(bytes?(replacedNote?`. ${replacedNote}`:""):` (the Excel file could not be updated: ${fileIssue})`);
+  const note=`${Q} actuals applied by Mr. Market. Your own DCF sheets are unchanged`+(r.rolledInto?`. ${yearRollNote(r.rolledInto,r.model.yearRolled&&r.model.yearRolled.split)}`:"")+(bytes?(replacedNote?`. ${replacedNote}`:""):` (the Excel file could not be updated: ${fileIssue})`);
   list.unshift({ticker:t,uploadedAt:now.toISOString(),basis:Q,valuePerShare:+r.result.vps.toFixed(4),fileName:lm.fileName,xlsx:xlsxPath,json:jsonPath,
     templateVersion:lm.templateVersion||null,note,applied:true,appliedFrom:lm.json,priceAtUpload:s0&&s0.price!=null?s0.price:null,priceDate:s0&&s0.priceDate||null});
   await putFile("models/index.json",b64text(JSON.stringify({schema:1,models:list},null,1)),msg,idx.sha);
@@ -969,6 +979,14 @@ async function applyActuals(t){
   toast(`${Q} actuals applied: ${fmt(r.result.vps)} per share`+(bytes?"":" (Excel file unchanged)"));
   renderAll();
 }
+// what moving into a new year did, for the version note
+// your own quarterly split for the new year, read from your file when it was moved into the new year
+function useSplit(r,split){
+  const before=r.result.vps; r.model=MMModels.applySplit(r.model,split); r.result=MMModels.computeValuation(r.model);
+  if(r.model.valueBridge){r.model.valueBridge.other+=r.result.vps-before;r.model.valueBridge.final=r.result.vps}
+}
+function yearRollNote(y,split){if(split) return `Moved into ${y}: the ${y} quarters now link to the quarters in your model, the later years moved one column, and FY ${y+7} was added (FY ${y+6} grown at your terminal growth)`;
+  return `Moved into ${y}: your FY ${y} forecast is split evenly over its four quarters, the later years moved one column, and FY ${y+7} was added (FY ${y+6} grown at your terminal growth). Relink the ${y} quarters in your file if you forecast them by quarter`}
 // versions created automatically by version 0.25 are no longer used
 const cleanIndex=list=>list.filter(m=>!(m.auto&&!m.applied)).sort((a,b)=>String(b.uploadedAt).localeCompare(String(a.uploadedAt)));
 

@@ -170,7 +170,7 @@
     const isFc = p => norm(p.status) === "forecast";
 
     // read lines by section and label
-    const sales = [], ebitda = [], lines = {}, inputs = {}, sheetVals = {};
+    const sales = [], ebitda = [], lines = {}, inputs = {}, sheetVals = {}, keyRow = {};
     let missingValues = 0;
     const rowValues = r => periods.map(p => {
       const cell = ws.cell(p.col, r);
@@ -184,20 +184,18 @@
       if (SECTIONS[lab] !== undefined) { section = SECTIONS[lab]; continue; }
       if (section === "sales") {
         if (lab === "total net sales") lines.totalSales = rowValues(r);
-        else if (lab.startsWith("eliminations")) lines.elim = rowValues(r);
-        else sales.push({ name: String(raw).trim(), values: rowValues(r) });
+        else if (lab.startsWith("eliminations")) { lines.elim = rowValues(r); keyRow.elim = r; }
+        else { sales.push({ name: String(raw).trim(), values: rowValues(r) }); keyRow["sales|" + String(raw).trim()] = r; }
       } else if (section === "ebitda") {
         if (lab === "total ebitda") lines.totalEbitda = rowValues(r);
-        else if (lab.startsWith("central")) lines.central = rowValues(r);
-        else ebitda.push({ name: String(raw).trim(), values: rowValues(r) });
+        else if (lab.startsWith("central")) { lines.central = rowValues(r); keyRow.central = r; }
+        else { ebitda.push({ name: String(raw).trim(), values: rowValues(r) }); keyRow["ebitda|" + String(raw).trim()] = r; }
       } else if (section === "pnl") {
-        if (lab.startsWith("depreciation")) lines.dep = rowValues(r);
-        else if (lab.startsWith("amortisation") || lab.startsWith("amortization")) lines.amort = rowValues(r);
-        else if (lab.startsWith("net financial")) lines.fin = rowValues(r);
-        else if (lab === "income tax") lines.tax = rowValues(r);
+        const k = lab.startsWith("depreciation") ? "dep" : lab.startsWith("amortisation") || lab.startsWith("amortization") ? "amort" : lab.startsWith("net financial") ? "fin" : lab === "income tax" ? "tax" : null;
+        if (k) { lines[k] = rowValues(r); keyRow[k] = r; }
       } else if (section === "cash") {
-        if (lab === "capex") lines.capex = rowValues(r);
-        else if (lab.startsWith("increase in working capital")) lines.nwc = rowValues(r);
+        const k = lab === "capex" ? "capex" : lab.startsWith("increase in working capital") ? "nwc" : null;
+        if (k) { lines[k] = rowValues(r); keyRow[k] = r; }
       } else if (section === "inputs") {
         const v = D(r);
         if (lab === "wacc") inputs.wacc = num(v);
@@ -232,6 +230,22 @@
       periods: periods.map(({ label, status, kind, q }) => ({ label, status, kind, q })),
       segments: sales.map(s => s.name), sales, ebitda, lines, inputs, sheet: stale ? {} : sheetVals
     };
+
+    // the first forecast year as quarters, where it is linked as a sum of four quarters of your model (=SUM(Valuation!H6:K6)):
+    // used when the model moves into that year, so the quarters follow your model
+    try {
+      const fyP = periods.find(p => p.kind === "FY");
+      if (fyP && Object.keys(keyRow).length) {
+        const x = await sheetXmlText(buf, "Transfer sheet"), F = x ? sheetFormulas(x) : {}, rows = {};
+        for (const [k, r] of Object.entries(keyRow)) {
+          const f = F[colLetters(fyP.col) + r], q4 = f ? quarterLinks(f) : null;
+          if (!q4) continue;
+          const vals = await linkValues(wb, q4), fy = num(ws.cell(fyP.col, r).v);
+          if (vals.every(v => v != null) && (fy == null || Math.abs(vals.reduce((a, b) => a + b, 0) - fy) <= Math.max(1, Math.abs(fy) * 0.001))) rows[k] = vals;
+        }
+        if (Object.keys(rows).length) model.fyQuarters = { label: fyP.label, rows };
+      }
+    } catch (e) { /* the even split is used instead */ }
 
     // ---------- checks ----------
     if (missingValues) errors.push("Some values were not saved in the file. Open it in Excel (or Numbers), save it, and upload again.");
@@ -411,8 +425,19 @@
      Only facts change: the quarter becomes reported (actual figures), the balance sheet moves to the quarter end
      and the valuation date with it. All forecasts and valuation assumptions stay exactly as the user set them. */
   function rollForward(model, A, Q) {
-    const i = model.periods.findIndex(p => p.label === Q && norm(p.status) === "forecast");
-    if (i < 0) return { error: `The model has no forecast for ${Q}` };
+    let i = model.periods.findIndex(p => p.label === Q && norm(p.status) === "forecast"), preRolled = null;
+    // a model still in last year's layout moves into the new year first (when it was not moved at the year-end report)
+    if (i < 0 && +Q[1] === 1) {
+      const ry = yearRollInfo(model);
+      if (ry && ry.year + 1 === +Q.slice(3)) {
+        model = refreshHistory(rollYear(model), A); preRolled = +Q.slice(3);
+        i = model.periods.findIndex(p => p.label === Q && norm(p.status) === "forecast");
+      }
+    }
+    if (i < 0) {
+      const ry = yearRollInfo(model, true);
+      return { error: ry && ry.why ? `The model has no forecast for ${Q}. ${ry.why}` : `The model has no forecast for ${Q}` };
+    }
     const layoutB = model.periods.some(p => norm(p.status) === "actual");
     if (+Q[1] === 4 && !layoutB) return { error: "At year-end this older transfer sheet needs to be updated by you", yearEnd: true };
     if (!A || !A.quarterly) return { error: "No historical data" };
@@ -440,11 +465,70 @@
     set("tax", qv("income tax")); set("capex", qv("capex")); set("nwc", qv("increase in working capital (cash flow)"));
     m.latestQuarter = layoutB ? Q : "Q" + m.periods[i].q; m.basis = Q;
     refreshHistory(m, A);
-    const fin = computeValuation(m);
-    m.valueBridge = { quarter: Q, base: base.vps, time, cash: cashRemoved + (v2 - v1), other: fin.vps - v2, final: fin.vps };
-    return { model: m, result: fin };
+    // after the year-end report the model moves into the new year (as the transfer sheet does)
+    let out = m, rolledInto = preRolled;
+    if (+Q[1] === 4 && layoutB && yearRollInfo(m)) { out = refreshHistory(rollYear(m), A); rolledInto = +Q.slice(3) + 1; }
+    const fin = computeValuation(out);
+    out.valueBridge = { quarter: Q, base: base.vps, time, cash: cashRemoved + (v2 - v1), other: fin.vps - v2, final: fin.vps };
+    return { model: out, result: fin, rolledInto };
   }
 
+  /* ---------- 6b. move a model into the next year ----------
+     Template 1.2 has last year's four quarters, this year's four quarters and seven forecast years. Once all four
+     quarters of this year are reported, the layout moves one year on: this year's quarters become last year, your
+     forecast for next year is split evenly over its four quarters, the forecast years after it move one column
+     left, and one forecast year is added at the end: the last year grown at your terminal growth rate (0% if none).
+     Under the terminal growth method that leaves the value unchanged; your quarterly split can be relinked later. */
+  const QRE = /^Q([1-4])\s+(\d{4})$/, FYRE = /^FY\s+(\d{4})$/;
+  function yearRollInfo(model, explain) {
+    const P = model.periods || [], no = why => (explain ? { why } : null);
+    if (P.length !== 15) return no("Its transfer sheet does not have the template 1.2 layout: download the transfer sheet for the new year and link it to your model");
+    const qm = P.slice(0, 8).map(p => QRE.exec(p.label)), fm = P.slice(8).map(p => FYRE.exec(p.label));
+    if (qm.some(x => !x) || fm.some(x => !x)) return no("Its transfer sheet does not have the template 1.2 layout: download the transfer sheet for the new year and link it to your model");
+    const Y = +qm[4][2];
+    const ok = qm.every((x, k) => +x[1] === k % 4 + 1 && +x[2] === (k < 4 ? Y - 1 : Y)) && fm.every((x, k) => +x[1] === Y + 1 + k);
+    if (!ok) return no("Its period columns are not in the usual order");
+    if (P.slice(4, 8).some(p => norm(p.status) !== "actual")) return no(`Not all quarters of ${Y} are reported in it yet`);
+    return { year: Y };
+  }
+  function rollYear(model) {
+    const Y = yearRollInfo(model).year, m = JSON.parse(JSON.stringify(model)), I = m.inputs || {};
+    const g = typeof I.growth === "number" && isFinite(I.growth) ? I.growth : 0;
+    // your own quarters for the year, when the sheet linked it as a sum of four quarters of your model
+    const own = m.fyQuarters && m.fyQuarters.label === `FY ${Y + 1}` ? m.fyQuarters.rows : {};
+    const roll = (a, key) => {
+      if (!Array.isArray(a) || a.length !== 15) return a;
+      const fy = a[8], last = a[14], q = own[key];
+      return [...a.slice(4, 8), ...[0, 1, 2, 3].map(j => (q ? q[j] : fy == null ? null : fy / 4)), ...a.slice(9, 15), last == null ? null : last * (1 + g)];
+    };
+    m.periods = [
+      ...[1, 2, 3, 4].map(q => ({ label: `Q${q} ${Y}`, status: "Actual", kind: "Q", q })),
+      ...[1, 2, 3, 4].map(q => ({ label: `Q${q} ${Y + 1}`, status: "Forecast", kind: "Q", q })),
+      ...[2, 3, 4, 5, 6, 7, 8].map(k => ({ label: `FY ${Y + k}`, status: "Forecast", kind: "FY", q: null }))];
+    m.sales.forEach(x => { x.values = roll(x.values, "sales|" + x.name); });
+    m.ebitda.forEach(x => { x.values = roll(x.values, "ebitda|" + x.name); });
+    Object.keys(m.lines || {}).forEach(k => { m.lines[k] = roll(m.lines[k], k); });
+    m.yearRolled = { from: Y, to: Y + 1, growth: g };
+    if (Object.keys(own).length) m.yearRolled.split = Object.keys(own).length;
+    delete m.fyQuarters;
+    return m;
+  }
+
+
+  // use the quarterly split read from your file (rollSheetYear's split: {"sales|Fiber Solutions": [q1..q4], "dep": [...]})
+  function applySplit(model, split) {
+    if (!split || !Object.keys(split).length) return model;
+    const m = JSON.parse(JSON.stringify(model)), Y = m.yearRolled && m.yearRolled.to;
+    const idx = [1, 2, 3, 4].map(q => m.periods.findIndex(p => p.label === `Q${q} ${Y}` && norm(p.status) === "forecast"));
+    if (!Y || idx.every(i => i < 0)) return model;
+    Object.entries(split).forEach(([key, vals]) => {
+      const [k, name] = key.split("|"), list = k === "sales" ? m.sales : k === "ebitda" ? m.ebitda : null;
+      const arr = list ? (list.find(x => norm(x.name) === norm(name)) || {}).values : m.lines[k];
+      if (arr) idx.forEach((i, j) => { if (i >= 0) arr[i] = vals[j]; });
+    });
+    m.yearRolled.split = Object.keys(split).length;
+    return m;
+  }
 
   /* ---------- 7. writing: change a few cells in an .xlsx, keep everything else as it is ---------- */
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -515,7 +599,7 @@
       return `${c$}${colLetters(nc)}${r$}${nr}`;
     });
   }
-  // edits: { "D22": {s: "Q3 2026"} | {v: 123} | {v: null} }
+  // edits: { "D22": {s: "Q3 2026"} | {v: 123} | {v: null} | {f: "DCF!F20/4"} (a formula, without "=") }
   function editSheetXml(xmlText, edits) {
     const pm = /<(\w+:)?sheetData[\s>/]/.exec(xmlText); if (!pm) throw new Error("Unexpected sheet format");
     const P = pm[1] || "", refs = Object.keys(edits);
@@ -525,6 +609,7 @@
     const build = (ref, style, e) => {
       const s = style ? ` s="${style}"` : "";
       if (e.s != null) return `<${P}c r="${ref}"${s} t="inlineStr"><${P}is><${P}t>${escXml(e.s)}</${P}t></${P}is></${P}c>`;
+      if (e.f != null) return `<${P}c r="${ref}"${s}><${P}f>${escXml(e.f)}</${P}f></${P}c>`;
       if (e.v == null || !isFinite(e.v)) return `<${P}c r="${ref}"${s}/>`;
       return `<${P}c r="${ref}"${s}><${P}v>${+(+e.v).toFixed(6)}</${P}v></${P}c>`;
     };
@@ -548,11 +633,11 @@
       if (m) {
         const old = m[0], sm = / s="(\d+)"/.exec(old.slice(0, old.indexOf(">") + 1));
         if (new RegExp(`<${P}f\\b[^>]*\\bref="`).test(old)) unshare(ref, old);
-        xmlText = xmlText.replace(cellRe(ref), build(ref, sm && sm[1], edits[ref]));
+        xmlText = xmlText.replace(cellRe(ref), build(ref, edits[ref].style != null ? edits[ref].style : sm && sm[1], edits[ref]));
       } else {
         const { row, col } = refParts(ref);
         const rowRe = new RegExp(`<${P}row r="${row}"(?=[\\s>/])[^>]*?(/>|>[\\s\\S]*?</${P}row>)`);
-        const rm = rowRe.exec(xmlText), cell = build(ref, null, edits[ref]);
+        const rm = rowRe.exec(xmlText), cell = build(ref, edits[ref].style != null ? edits[ref].style : null, edits[ref]);
         if (rm) {
           let rowXml = rm[0];
           if (rm[1] === "/>") rowXml = rowXml.replace(/\/>$/, `>${cell}</${P}row>`);
@@ -578,6 +663,34 @@
       if (after[ref] !== x) throw new Error(`Cell ${ref} would have changed; the file was not changed`);
     }
     return { xml: xmlText, expanded: [...expanded] };
+  }
+  // every formula of a sheet as text (without "="), shared formulas written out for each cell
+  const unXml = t => t.replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  function sheetFormulas(xmlText) {
+    const out = {}, masters = {}, members = [];
+    for (const m of xmlText.matchAll(/<(?:\w+:)?c r="([A-Z]+\d+)"(?=[\s>/])[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?c>)/g)) {
+      const fm = m[2] && /<(?:\w+:)?f\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?f>)/.exec(m[2]);
+      if (!fm) continue;
+      const attrs = fm[1], text = fm[2] != null ? unXml(fm[2]) : "", si = (/\bsi="(\d+)"/.exec(attrs) || [])[1];
+      if (/\bt="shared"/.test(attrs) && si != null) { if (text) { masters[si] = { ref: m[1], text }; out[m[1]] = text; } else members.push([m[1], si]); }
+      else out[m[1]] = text;
+    }
+    members.forEach(([ref, si]) => {
+      const M = masters[si]; if (!M) return;
+      const a = refParts(M.ref), b = refParts(ref);
+      try { out[ref] = shiftFormula(M.text, b.col - a.col, b.row - a.row); } catch (e) { out[ref] = null; }
+    });
+    return out;
+  }
+  async function sheetXmlText(buf, sheetName) {
+    const entries = zipEntries(buf), get = name => entries.find(e => e.name === name);
+    const wbX = await entryText(get("xl/workbook.xml")), relX = await entryText(get("xl/_rels/workbook.xml.rels"));
+    const sm = new RegExp(`<(?:\\w+:)?sheet [^>]*name="${sheetName}"[^>]*>`, "i").exec(wbX); if (!sm) return null;
+    const rid = (/r:id="([^"]+)"/.exec(sm[0]) || /\bid="([^"]+)"/.exec(sm[0]) || [])[1];
+    const tm = new RegExp(`<Relationship [^>]*Id="${rid}"[^>]*>`).exec(relX), target = tm && /Target="([^"]+)"/.exec(tm[0])[1];
+    if (!target) return null;
+    const e = get(target.startsWith("/") ? target.slice(1) : "xl/" + target.replace(/^\.\//, ""));
+    return e ? entryText(e) : null;
   }
   async function editWorkbookCells(buf, sheetName, edits) {
     const entries = zipEntries(buf), get = name => entries.find(e => e.name === name);
@@ -622,7 +735,7 @@
   }
   // the quarter's last day for the date in the notes: calendar quarter ends, or the company's own (opts.quarterEnd, e.g. Nvidia "25 Oct 2026")
   const quarterDay = (Q, opts) => opts && opts.quarterEnd ? opts.quarterEnd(Q) : { 1: "31 Mar", 2: "30 Jun", 3: "30 Sep", 4: "31 Dec" }[+Q[1]] + " " + Q.slice(3);
-  async function applyQuarterToSheet(buf, A, Q, opts = {}) {
+  async function applyQuarterCore(buf, A, Q, opts = {}) {
     const wb = await readWorkbook(buf), ws = await wb.sheet("Transfer sheet");
     if (!ws) return { error: 'No sheet called "Transfer sheet"' };
     const B = r => norm(ws.cell("B", r).v);
@@ -715,5 +828,164 @@
     catch (e) { return { error: e.message || String(e) }; }
   }
 
-  window.MMModels = { VERSION: "0.41", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, quartersBack };
+  /* ---------- 9. move a transfer sheet into the next year (Mr. Market's cells and the period columns) ----------
+     Same move as rollYear for the model: headers +1 year, this year's reported quarters become last year,
+     the next year's forecast cell (your link) is split over the new year's quarters as "=(your link)/4", the later
+     forecast years keep your links one column further left, and the new last year is "=previous year × (1 + terminal
+     growth)". A blank template just gets the new headers and the reported quarters. Your own DCF sheets are not touched. */
+  async function rollSheetYear(buf, A) {
+    const wb = await readWorkbook(buf), ws = await wb.sheet("Transfer sheet");
+    if (!ws) return { error: 'No sheet called "Transfer sheet"' };
+    const B = r => norm(ws.cell("B", r).v);
+    let headerRow = 0, statusRow = 0, latestRow = 0, tgRow = 0, section = null;
+    const inputRows = [];                                   // forecast rows: Mr. Market fills their reported quarters
+    const rowKey = {};
+    for (let r = 1; r <= ws.maxRow; r++) {
+      const lab = B(r), raw = String(ws.cell("B", r).v || "").trim();
+      if (!lab) continue;
+      if (lab === "line item" && !headerRow) { headerRow = r; continue; }
+      if (lab === "status" && headerRow && !statusRow) { statusRow = r; continue; }
+      if (lab === "latest reported quarter") { latestRow = r; continue; }
+      if (SECTIONS[lab] !== undefined) { section = SECTIONS[lab]; continue; }
+      if (section === "sales" && lab !== "total net sales") { inputRows.push(r); rowKey[r] = lab.startsWith("eliminations") ? ["elim"] : ["sales", raw]; }
+      else if (section === "ebitda" && lab !== "total ebitda") { inputRows.push(r); rowKey[r] = lab.startsWith("central") ? ["central"] : ["ebitda", raw]; }
+      else if (section === "pnl") {
+        const k = lab.startsWith("depreciation") ? "dep" : lab.startsWith("amortisation") || lab.startsWith("amortization") ? "amort" : lab.startsWith("net financial") ? "fin" : lab === "income tax" ? "tax" : null;
+        if (k) { inputRows.push(r); rowKey[r] = [k]; }
+      } else if (section === "cash") {
+        const k = lab === "capex" ? "capex" : lab.startsWith("increase in working capital") ? "nwc" : null;
+        if (k) { inputRows.push(r); rowKey[r] = [k]; }
+      } else if (section === "inputs" && lab === "terminal growth") tgRow = r;
+    }
+    if (!headerRow || !statusRow || !latestRow) return { error: "The transfer sheet layout was not recognised" };
+    // template 1.2: D–G last year's quarters, H–K this year's, L–R seven forecast years
+    const labs = []; for (let c = 4; c <= 18; c++) labs.push(String(ws.cell(c, headerRow).v || "").trim());
+    const qm = labs.slice(0, 8).map(l => QRE.exec(l)), fm = labs.slice(8).map(l => FYRE.exec(l));
+    if (qm.some(x => !x) || fm.some(x => !x)) return { error: "This transfer sheet does not have the template 1.2 columns, so Mr. Market cannot move it into the new year" };
+    const Y = +qm[4][2];
+    if (String(ws.cell("D", latestRow).v || "").trim() !== `Q4 ${Y}`) return { error: `${Y} is not fully reported in this transfer sheet yet` };
+    const xmlText = await sheetXmlText(buf, "Transfer sheet"), F = xmlText ? sheetFormulas(xmlText) : {};
+    const L = colLetters, edits = {};
+    // a cell's style number in the sheet XML (to give the new year's quarters the forecast colour of your forecast years)
+    const styleOf = ref => { const m = xmlText && new RegExp(`<(?:\\w+:)?c r="${ref}"(?=[\\s>/])([^>]*)>`).exec(xmlText); const s2 = m && / s="(\d+)"/.exec(m[1]); return s2 ? s2[1] : null; };
+    // a link that points at the transfer sheet itself would point at the wrong year once moved
+    const local = f => /(^|[^A-Za-z0-9_.!$'\]])\$?[A-Z]{1,3}\$?\d+(?![A-Za-z0-9_(!])/.test(
+      f.replace(/"[^"]*"/g, "").replace(/(?:'[^']*'|\[[^\]]*\][A-Za-z0-9_.]*|[A-Za-z0-9_.]+)!\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/g, ""));
+    const content = (c, r) => {                                // what a cell holds: {f} | {v} | {s} | null
+      const ref = L(c) + r, cell = ws.cell(c, r);
+      if (cell.formula) { const f = F[ref]; if (f == null) throw new Error(`Cell ${ref} could not be read`); return { f }; }
+      if (typeof cell.v === "number") return { v: cell.v };
+      if (cell.v != null && String(cell.v).trim() !== "") return { s: String(cell.v) };
+      return null;
+    };
+    try {
+      // headers and the company's own fiscal periods (rows between the header and Status)
+      for (let c = 4; c <= 18; c++) {
+        const l = labs[c - 4];
+        edits[L(c) + headerRow] = { s: l.replace(/\d{4}/, y => String(+y + 1)) };
+        for (let r = headerRow + 1; r < statusRow; r++) {
+          const v = ws.cell(c, r).v;
+          if (typeof v === "string" && /\d{4}/.test(v)) edits[L(c) + r] = { s: v.replace(/\d{4}/, y => String(+y + 1)) };
+        }
+      }
+      // the note on the company's own fiscal year (Nvidia) names example years
+      for (let r = 1; r < headerRow; r++) {
+        const v = ws.cell("B", r).v;
+        if (typeof v === "string" && /columns use calendar years/i.test(v)) edits["B" + r] = { s: v.replace(/\d{4}/g, y => String(+y + 1)) };
+      }
+      const linked = [], split = {};
+      for (const r of inputRows) {
+        const [k, name] = rowKey[r];
+        // D–G: the reported quarters of the year just ended, from the historical data (else as they were in H–K)
+        for (let j = 0; j < 4; j++) {
+          const h = historyRow(A, `Q${j + 1} ${Y}`), v = h.hasData ? (name ? h[k](name) : h[k]) : undefined;
+          const was = content(8 + j, r);
+          edits[L(4 + j) + r] = v === undefined ? (was && !was.f ? was : { v: null }) : v == null ? { s: "n/a" } : { v };
+        }
+        // H–K: next year's forecast over its quarters. A link that sums four quarters in your model
+        // (=SUM(Valuation!H6:K6)) becomes one link per quarter; any other link or number is split evenly
+        const nx = content(12, r), q4 = nx && nx.f != null ? quarterLinks(nx.f) : null;
+        if (q4) {
+          // the four quarters as your model has them now (the values Excel saved), so Mr. Market's copy matches the file
+          const vals = await linkValues(wb, q4);
+          const fy = num(ws.cell(12, r).v);
+          if (vals.every(v => v != null) && (fy == null || Math.abs(vals.reduce((a, b) => a + b, 0) - fy) <= Math.max(1, Math.abs(fy) * 0.001)))
+            split[rowKey[r].join("|")] = vals;
+        }
+        for (let j = 0; j < 4; j++) {
+          edits[L(8 + j) + r] = !nx ? { v: null } : q4 ? { f: q4[j] } : nx.f != null ? { f: `(${nx.f})/4` } : nx.v != null ? { v: nx.v / 4 } : { v: null };
+          const st = styleOf("L" + r); if (st != null) edits[L(8 + j) + r].style = st;
+        }
+        if (nx && nx.f != null && local(nx.f)) throw new Error(`L${r} refers to a cell in the transfer sheet itself`);
+        // L–Q: the later forecast years, one column left; R: the new last year
+        for (let c = 12; c <= 17; c++) {
+          const x = content(c + 1, r);
+          if (x && x.f != null && local(x.f)) throw new Error(`${L(c + 1)}${r} refers to a cell in the transfer sheet itself`);
+          edits[L(c) + r] = x || { v: null };
+          if (x && x.f != null) linked.push(r);
+        }
+        const last = content(18, r);
+        edits["R" + r] = last ? { f: `Q${r}*(1+N($D$${tgRow || 1}))` } : { v: null };
+        if (last && !tgRow) edits["R" + r] = { f: `Q${r}` };
+      }
+      const res = await editWorkbookCells(buf, "Transfer sheet", edits);
+      return { bytes: res.blob, year: Y + 1, split };
+    } catch (e) {
+      return { error: `This transfer sheet could not be moved into ${Y + 1} (${e.message || e}). Download the ${Y + 1} transfer sheet and link it to your model` };
+    }
+  }
+  // cached values of single-cell links such as "Valuation!H6" or "-'My DCF'!$H$6" (null where unknown)
+  async function linkValues(wb, links) {
+    return Promise.all(links.map(async lk => {
+      const m = /^(-?)(?:'([^']*)'|([A-Za-z0-9_.]+))!\$?([A-Z]{1,3})\$?(\d+)$/.exec(lk); if (!m) return null;
+      const sh = await wb.sheet(m[2] != null ? m[2].replace(/''/g, "'") : m[3]); if (!sh) return null;
+      const v = num(sh.cell(m[4], +m[5]).v); return v == null ? null : m[1] ? -v : v;
+    }));
+  }
+  // "SUM(Valuation!H6:K6)" or "-SUM('My DCF'!$H$6:$K$6)" → the four single-cell links, else null
+  function quarterLinks(f) {
+    const m = /^\s*(-?)\s*SUM\(\s*((?:'[^']*'|[A-Za-z0-9_.]+)!)(\$?)([A-Z]{1,3})(\$?)(\d+):\$?([A-Z]{1,3})\$?(\d+)\s*\)\s*$/i.exec(f);
+    if (!m || m[6] !== m[8]) return null;
+    const c0 = colNum(m[4].toUpperCase()), c1 = colNum(m[7].toUpperCase());
+    if (c1 - c0 !== 3) return null;
+    return [0, 1, 2, 3].map(k => `${m[1]}${m[2]}${m[3]}${colLetters(c0 + k)}${m[5]}${m[6]}`);
+  }
+  // read the sheet's year: { thisYear, latest } (template 1.2: "this year" = the year of column H)
+  async function sheetYear(buf) {
+    const wb = await readWorkbook(buf), ws = await wb.sheet("Transfer sheet");
+    if (!ws) return null;
+    let headerRow = 0, latest = null;
+    for (let r = 1; r <= ws.maxRow; r++) {
+      const lab = norm(ws.cell("B", r).v);
+      if (lab === "line item" && !headerRow) headerRow = r;
+      else if (lab === "latest reported quarter") latest = String(ws.cell("D", r).v || "").trim();
+    }
+    const h = headerRow && QRE.exec(String(ws.cell("H", headerRow).v || "").trim());
+    return h ? { thisYear: +h[2], latest } : null;
+  }
+  // apply a reported quarter, moving the sheet into the new year where needed (after Q4, or before a Q1 if not yet done)
+  async function applyQuarterToSheet(buf, A, Q, opts = {}) {
+    let rolledBefore = null, splitBefore = null;
+    if (!opts.historyOnly && +Q[1] === 1) {
+      const sy = await sheetYear(buf);
+      if (sy && sy.thisYear + 1 === +Q.slice(3)) {
+        const rr = await rollSheetYear(buf, A);
+        if (rr.error) return { error: rr.error };
+        buf = await rr.bytes.arrayBuffer(); rolledBefore = rr.year; splitBefore = rr.split;
+      }
+    }
+    const res = await applyQuarterCore(buf, A, Q, opts);
+    if (res.error) return res;
+    if (rolledBefore) { res.rolledInto = rolledBefore; res.split = splitBefore; if (!res.bytes) res.bytes = new Blob([buf]); }
+    if (!opts.historyOnly && +Q[1] === 4) {
+      const sy = await sheetYear(buf);
+      if (sy && sy.thisYear === +Q.slice(3)) {
+        const rr = await rollSheetYear(res.bytes ? await res.bytes.arrayBuffer() : buf, A);
+        if (rr.error) res.rollError = rr.error; else { res.bytes = rr.bytes; res.rolledInto = rr.year; res.split = rr.split; }
+      }
+    }
+    return res;
+  }
+
+  window.MMModels = { VERSION: "0.42", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, rollSheetYear, rollYear, applySplit, yearRollInfo, quartersBack };
 })();

@@ -668,7 +668,10 @@
     if (!versions.length) return "";
     const rows = versions.map((v, i) => {
       const prev = versions[i + 1], ch = prev && prev.valuePerShare ? v.valuePerShare / prev.valuePerShare - 1 : null;
-      const what = v.applied ? `<b>Mr. Market added ${h.esc(v.basis)} actuals</b><small>Your forecasts unchanged, only reported figures and balance sheet</small>`
+      // after a year-end report Mr. Market moves the model into the new year (see rollYear in models.js)
+      const moved = v.applied ? (/Moved into (\d{4})/.exec(String(v.note || "")) || [])[1] : null;
+      const movedTxt = moved ? `Moved into ${moved}: ${/split evenly/.test(v.note) ? `your FY ${moved} forecast split over its quarters` : `the ${moved} quarters follow your model`}, one forecast year added` : null;
+      const what = v.applied ? `<b>Mr. Market added ${h.esc(v.basis)} actuals</b><small>${movedTxt || "Your forecasts unchanged, only reported figures and balance sheet"}</small>`
         : `<b>You uploaded ${h.esc(v.fileName)}</b>${v.note ? `<small>${h.esc(v.note)}</small>` : ""}`;
       const reps = c.list.filter(x => x.version.json === v.json);
       const btns = reps.map(x => { const k = v.json + "|" + x.quarter, on = open && FVA_KEY(open) === k;
@@ -883,5 +886,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.39", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.40", render, updateValuation, impliedWacc, fvaPopup };
 })();

@@ -106,6 +106,13 @@
     "calculated cells (do not link)": "calc", "valuation inputs (link or type)": "inputs", "valuation": "valuation"
   };
 
+  // P&L rows between EBITDA and net profit. "Depreciation & amortisation" (or "D&A") is one combined line (Nvidia);
+  // other sheets have "Depreciation" and "Amortisation of intangibles" as two lines
+  function pnlKey(lab) {
+    if (/^(depreciation (&|and) amorti[sz]ation|d&a)\b/.test(lab)) return "da";
+    return lab.startsWith("depreciation") ? "dep" : lab.startsWith("amortisation") || lab.startsWith("amortization") ? "amort"
+      : lab.startsWith("net financial") ? "fin" : lab === "income tax" ? "tax" : null;
+  }
   async function parseTransferSheet(buf, expectedTicker) {
     const errors = [], warnings = [];
     const wb = await readWorkbook(buf);
@@ -191,7 +198,7 @@
         else if (lab.startsWith("central")) { lines.central = rowValues(r); keyRow.central = r; }
         else { ebitda.push({ name: String(raw).trim(), values: rowValues(r) }); keyRow["ebitda|" + String(raw).trim()] = r; }
       } else if (section === "pnl") {
-        const k = lab.startsWith("depreciation") ? "dep" : lab.startsWith("amortisation") || lab.startsWith("amortization") ? "amort" : lab.startsWith("net financial") ? "fin" : lab === "income tax" ? "tax" : null;
+        const k = pnlKey(lab);
         if (k) { lines[k] = rowValues(r); keyRow[k] = r; }
       } else if (section === "cash") {
         const k = lab === "capex" ? "capex" : lab.startsWith("increase in working capital") ? "nwc" : null;
@@ -250,7 +257,8 @@
     // ---------- checks ----------
     if (missingValues) errors.push("Some values were not saved in the file. Open it in Excel (or Numbers), save it, and upload again.");
     if (!sales.length) errors.push("No business areas were found under NET SALES.");
-    const need = [["dep", "Depreciation"], ["amort", "Amortisation of intangibles"], ["tax", "Income tax"], ["capex", "Capex"], ["nwc", "Increase in working capital"]];
+    const need = [...(lines.da ? [["da", "Depreciation & amortisation"]] : [["dep", "Depreciation"], ["amort", "Amortisation of intangibles"]]),
+      ["tax", "Income tax"], ["capex", "Capex"], ["nwc", "Increase in working capital"]];
     const emptyCells = [];
     periods.forEach((p, i) => {
       if (!isFc(p)) return;
@@ -300,10 +308,11 @@
       out.forecast.push(fc);
       const sales = model.sales.reduce((s, x) => s + v(x.values, i), 0) - v(L.elim, i);
       const ebitda = model.ebitda.reduce((s, x) => s + v(x.values, i), 0) - v(L.central, i);
-      const ebit = ebitda - v(L.dep, i) - v(L.amort, i);
+      const da = v(L.dep, i) + v(L.amort, i) + v(L.da, i);
+      const ebit = ebitda - da;
       const pbt = ebit - v(L.fin, i);
       const rate = pbt <= 0 ? 0 : v(L.tax, i) / pbt;
-      const fcf = ebit * (1 - rate) + v(L.dep, i) + v(L.amort, i) - v(L.capex, i) - v(L.nwc, i);
+      const fcf = ebit * (1 - rate) + da - v(L.capex, i) - v(L.nwc, i);
       const t = p.kind === "Q" ? (p.q - rep - 0.5) / 4 : (4 - rep) / 4 + (year++) + 0.5;
       const df = 1 / Math.pow(1 + I.wacc, t);
       out.sales.push(fc ? sales : null); out.ebitda.push(fc ? ebitda : null); out.ebit.push(fc ? ebit : null);
@@ -384,7 +393,7 @@
     return {
       sales: name => sg("net sales by business area", name), ebitda: name => sg("adjusted ebitda by business area", name),
       elim: sg("net sales by business area", "eliminations"), central: sg("adjusted ebitda by business area", "central costs & eliminations"),
-      dep: qv("depreciation"), amort: qv("amortisation"), fin: qv("net financial costs"), tax: qv("income tax"),
+      dep: qv("depreciation"), amort: qv("amortisation"), da: qv("d&a, total"), fin: qv("net financial costs"), tax: qv("income tax"),
       capex: qv("capex"), nwc: qv("increase in working capital (cash flow)"), hasData: qv("net sales") != null
     };
   }
@@ -396,7 +405,7 @@
       if (!h.hasData) return;
       m.sales.forEach(sg => { sg.values[i] = h.sales(sg.name); });
       m.ebitda.forEach(sg => { sg.values[i] = h.ebitda(sg.name); });
-      ["elim", "central", "dep", "amort", "fin", "tax", "capex", "nwc"].forEach(k2 => { if (m.lines[k2]) m.lines[k2][i] = h[k2]; });
+      ["elim", "central", "dep", "amort", "da", "fin", "tax", "capex", "nwc"].forEach(k2 => { if (m.lines[k2]) m.lines[k2][i] = h[k2]; });
     });
     return m;
   }
@@ -415,7 +424,7 @@
       };
       model.sales.forEach(sg => check(`${sg.name} sales`, sg.values[i], h.sales(sg.name)));
       model.ebitda.forEach(sg => check(`${sg.name} EBITDA`, sg.values[i], h.ebitda(sg.name)));
-      [["dep", "depreciation"], ["amort", "amortisation"], ["fin", "net financial costs"], ["tax", "income tax"], ["capex", "capex"], ["nwc", "working capital"]]
+      [["dep", "depreciation"], ["amort", "amortisation"], ["da", "depreciation & amortisation"], ["fin", "net financial costs"], ["tax", "income tax"], ["capex", "capex"], ["nwc", "working capital"]]
         .forEach(([k, n]) => model.lines[k] && check(n, model.lines[k][i], h[k]));
     });
     return out;
@@ -461,7 +470,7 @@
     const set = (k, v) => { if (m.lines[k]) m.lines[k][i] = v == null ? null : v; };
     set("elim", S ? S.seg("net sales by business area", "eliminations", Q) : null);
     set("central", S ? S.seg("adjusted ebitda by business area", "central costs & eliminations", Q) : null);
-    set("dep", qv("depreciation")); set("amort", qv("amortisation")); set("fin", qv("net financial costs"));
+    set("dep", qv("depreciation")); set("amort", qv("amortisation")); set("da", qv("d&a, total")); set("fin", qv("net financial costs"));
     set("tax", qv("income tax")); set("capex", qv("capex")); set("nwc", qv("increase in working capital (cash flow)"));
     m.latestQuarter = layoutB ? Q : "Q" + m.periods[i].q; m.basis = Q;
     refreshHistory(m, A);
@@ -753,8 +762,7 @@
       if (section === "sales") { if (lab.startsWith("eliminations")) rows.elim = r; else if (lab !== "total net sales") rows.sales[raw] = r; }
       else if (section === "ebitda") { if (lab.startsWith("central")) rows.central = r; else if (lab !== "total ebitda") rows.ebitda[raw] = r; }
       else if (section === "pnl") {
-        if (lab.startsWith("depreciation")) rows.dep = r; else if (lab.startsWith("amortisation") || lab.startsWith("amortization")) rows.amort = r;
-        else if (lab.startsWith("net financial")) rows.fin = r; else if (lab === "income tax") rows.tax = r;
+        const k = pnlKey(lab); if (k) rows[k] = r;
       } else if (section === "cash") { if (lab === "capex") rows.capex = r; else if (lab.startsWith("increase in working capital")) rows.nwc = r; }
       else if (section === "inputs") {
         if (lab.startsWith("net debt")) inputs.netDebt = r; else if (lab.startsWith("lease liabilities")) inputs.leases = r;
@@ -819,7 +827,7 @@
         };
         Object.entries(rows.sales).forEach(([n, r]) => put(r, h.sales(n)));
         Object.entries(rows.ebitda).forEach(([n, r]) => put(r, h.ebitda(n)));
-        ["elim", "central", "dep", "amort", "fin", "tax", "capex", "nwc"].forEach(k2 => put(rows[k2], h[k2]));
+        ["elim", "central", "dep", "amort", "da", "fin", "tax", "capex", "nwc"].forEach(k2 => put(rows[k2], h[k2]));
       }
       if (!found) return { error: `The sheet has no column for ${Q}` };
     }
@@ -850,7 +858,7 @@
       if (section === "sales" && lab !== "total net sales") { inputRows.push(r); rowKey[r] = lab.startsWith("eliminations") ? ["elim"] : ["sales", raw]; }
       else if (section === "ebitda" && lab !== "total ebitda") { inputRows.push(r); rowKey[r] = lab.startsWith("central") ? ["central"] : ["ebitda", raw]; }
       else if (section === "pnl") {
-        const k = lab.startsWith("depreciation") ? "dep" : lab.startsWith("amortisation") || lab.startsWith("amortization") ? "amort" : lab.startsWith("net financial") ? "fin" : lab === "income tax" ? "tax" : null;
+        const k = pnlKey(lab);
         if (k) { inputRows.push(r); rowKey[r] = [k]; }
       } else if (section === "cash") {
         const k = lab === "capex" ? "capex" : lab.startsWith("increase in working capital") ? "nwc" : null;
@@ -987,5 +995,5 @@
     return res;
   }
 
-  window.MMModels = { VERSION: "0.42", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, rollSheetYear, rollYear, applySplit, yearRollInfo, quartersBack };
+  window.MMModels = { VERSION: "0.43", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, rollSheetYear, rollYear, applySplit, yearRollInfo, quartersBack };
 })();

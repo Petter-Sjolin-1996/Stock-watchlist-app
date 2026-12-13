@@ -228,13 +228,13 @@
         if (nwc != null) nwcPrev = nwc;
       } else {
         anyFc = true; nopat += nopatFc(i);
-        ic += v0(L.capex, i) - v0(L.dep, i) + leaseDep / 4 - v0(L.amort, i) + v0(L.nwc, i);
+        ic += v0(L.capex, i) - v0(L.dep, i) + leaseDep / 4 - v0(L.amort, i) - v0(L.da, i) + v0(L.nwc, i);
       }
     });
     if (qIdx.length) bars.push({ label: curYear, actual: null, forecast: nopat / ic, split: false, mixed: hasAct && anyFc });
     P.forEach((p, i) => {
       if (p.kind !== "FY" || p.status.toLowerCase() !== "forecast") return;
-      ic += v0(L.capex, i) - v0(L.dep, i) + leaseDep - v0(L.amort, i) + v0(L.nwc, i);
+      ic += v0(L.capex, i) - v0(L.dep, i) + leaseDep - v0(L.amort, i) - v0(L.da, i) + v0(L.nwc, i);
       bars.push({ label: p.label.replace(/^FY /, ""), actual: null, forecast: nopatFc(i) / ic });
     });
     return bars;
@@ -886,5 +886,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.42", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.43", render, updateValuation, impliedWacc, fvaPopup };
 })();

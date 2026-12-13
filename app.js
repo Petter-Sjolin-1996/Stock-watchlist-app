@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.39";
+const APP_VERSION="0.41";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -805,6 +805,7 @@ function renderReview(){
       if(ch.stale||ch.empty) ok.push("Mr. Market fills in the reported quarters when you save");
     }
   }
+  if(res.recalc&&!bad.length) ok.push(`Updated by Mr. Market and not opened in Excel since. Reported quarters are read from “Latest reported quarter” (${res.model.basis})`);
   if(!bad.length){
     ok.push("Transfer sheet found and all forecast cells are filled");
     if(res.model.sheet&&res.model.sheet.vps!=null&&!warn.some(w=>w.startsWith("The sheet's own value"))) ok.push(`Value per share matches the sheet (${fmt(res.model.sheet.vps)}${P.behind&&P.behind.list.length&&P.applyOn?", before applying the actuals":""})`);

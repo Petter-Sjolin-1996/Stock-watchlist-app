@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.44";
+const APP_VERSION="0.45";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -320,7 +320,7 @@ function removeTicker(t){const a=active(),i=a.tickers.indexOf(t);if(i<0)return;a
 document.addEventListener("click",e=>{
   if(!e.target.closest(".dd")) toggleMenu(false);
   if(!e.target.closest(".search")) $("results").classList.remove("open");
-  const t=e.target.closest("[data-open],[data-close],[data-add],[data-remove],[data-pick],[data-m],[data-sort],[data-soon],[data-tab]");
+  const t=e.target.closest("[data-open],[data-close],[data-add],[data-remove],[data-pick],[data-m],[data-sort],[data-tab]");
   if(!t) return;
   if(t.dataset.remove!==undefined){removeTicker(t.dataset.remove)}
   else if(t.dataset.add){addTicker(t.dataset.add);renderResults();renderAddList()}
@@ -331,7 +331,6 @@ document.addEventListener("click",e=>{
   else if(t.dataset.m!==undefined) manageView(+t.dataset.m);
   else if(t.dataset.sort){const k=t.dataset.sort,c=COLS[tab].find(x=>x.key===k);
     sort=sort.key===k?(sort.dir>0?{key:k,dir:-1}:{key:null,dir:1}):{key:k,dir:(k==="name"||(c&&c.asc))?1:-1};renderTable()}
-  else if(t.hasAttribute("data-soon")){e.preventDefault();toast("Coming in a later version")}
 });
 $("list-btn").onclick=e=>{e.stopPropagation();toggleMenu()};
 $("new-btn").onclick=()=>{openDlg("dlg-new");$("new-name").value="";$("new-err").textContent="";$("new-name").focus()};

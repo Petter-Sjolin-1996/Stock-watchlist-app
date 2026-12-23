@@ -886,9 +886,6 @@
     if (!connected) html += `<p class="note">Connect GitHub under Settings to store models and transfer sheets.</p>`;
     html += `</section>`;
 
-    // ---- target price and return limit for phone notifications
-    if (connected && ctx.alerts) html += safe("Alerts", h, () => alertsCard(ctx));
-
     // ---- the newest report vs your forecast (until you update your model)
     if (latest) html += safe("Report vs your forecast", h, () => reportCard(ctx));
 
@@ -908,10 +905,13 @@
         : `<section class="card cp-chart"><p class="dim">Loading your model…</p></section>`;
     }
 
+    // ---- target price and return limit for phone notifications
+    if (connected && ctx.alerts) html += safe("Alerts", h, () => alertsCard(ctx));
+
     // ---- model history
     html += safe("Model history", h, () => historyCard(ctx, day, nf));
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.46", render, updateValuation, impliedWacc, fvaPopup, targetHint };
+  window.MMCompany = { VERSION: "0.47", render, updateValuation, impliedWacc, fvaPopup, targetHint };
 })();

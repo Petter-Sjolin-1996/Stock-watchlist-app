@@ -7,10 +7,13 @@
 <meta name="apple-mobile-web-app-title" content="Mr. Market">
 <meta name="theme-color" content="#13307A">
 <title>Mr. Market</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=0.45">
+<link rel="stylesheet" href="styles.css?v=0.46">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -18,7 +21,6 @@
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" fill="none"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-sort" viewBox="0 0 10 10"><path d="M2 4l3-3 3 3M2 6l3 3 3-3" stroke="currentColor" stroke-width="1.3" fill="none"/></symbol>
@@ -37,13 +39,13 @@
   <nav class="nav" aria-label="Sections">
     <a href="#/" data-view="watchlist" aria-current="page">My watchlists</a>
     <a href="#/models" data-view="models">My models</a>
+    <a href="#/settings" data-view="settings">Settings</a>
   </nav>
 
   <div id="view-watchlist">
   <section class="card" aria-labelledby="bl-title">
     <div class="banner-top">
       <h2 id="bl-title">Watchlists</h2>
-      <button class="pill" id="settings-btn" style="border:0;padding:6px 8px"><svg><use href="#i-gear"/></svg>Settings</button>
     </div>
     <div class="banner-bar">
       <div class="dd">
@@ -91,26 +93,14 @@
 
   <div id="view-models" hidden></div>
 
-  <p class="foot"><span id="data-status"></span><br>Version <span id="app-version">0.45</span>. Lists are saved in this browser until list sync is added.</p>
-</div>
-
-<div class="scrim" id="scrim"></div>
-
-<div class="card dialog" id="dlg-new" role="dialog" aria-modal="true" aria-labelledby="dn-t">
-  <header><h3 id="dn-t">New watchlist</h3><button class="icon-btn" data-close aria-label="Close">✕</button></header>
-  <div class="body">
-    <label for="new-name">Name</label>
-    <input class="field" id="new-name" maxlength="40" placeholder="e.g. Swedish industrials">
-    <div class="err" id="new-err"></div>
-    <div class="actions"><button class="pill" data-close>Cancel</button><button class="pill primary" id="new-ok">Create list</button></div>
-  </div>
-</div>
-
-<div class="card dialog" id="dlg-settings" role="dialog" aria-modal="true" aria-labelledby="ds-t">
-  <header><h3 id="ds-t">Settings</h3><button class="icon-btn" data-close aria-label="Close">✕</button></header>
-  <div class="body">
-    <div id="acct"></div>
-    <section id="pw-sec">
+  <div id="view-settings" hidden>
+  <div class="set-page">
+    <h1>Settings</h1>
+    <section class="card set-card" id="notif-sec" hidden></section>
+    <section class="card set-card" id="acct-sec">
+      <h2>Account</h2>
+      <div id="acct"></div>
+    <div id="pw-sec">
       <hr class="divider">
       <h4 class="pw-h">Password</h4>
       <p class="dim" style="font-size:13.5px;margin:4px 0 12px" id="pw-status"></p>
@@ -126,9 +116,9 @@
         <div class="actions"><button class="pill" id="pw-cancel">Cancel</button><button class="pill primary" id="pw-make">Save password</button></div>
       </div>
       <div id="pw-result" hidden></div>
+    </div>
     </section>
-    <div id="dev-sec">
-    <hr class="divider">
+    <section class="card set-card" id="dev-sec">
     <details class="adv" id="adv">
       <summary>Developer settings</summary>
       <p class="dim" style="font-size:13px;margin:10px 0 14px">Mr. Market keeps your models and prices in a private GitHub repository. The first two fields say which repository, and the access token is the key to it. You only need these if you move your data or get a new token.</p>
@@ -141,7 +131,22 @@
       <div class="err" id="gh-err"></div>
       <div class="actions"><button class="pill primary" id="gh-save">Save and connect</button></div>
     </details>
-    </div>
+    </section>
+  </div>
+  </div>
+
+  <p class="foot"><span id="data-status"></span><br>Version <span id="app-version">0.46</span>. <span id="lists-where"></span></p>
+</div>
+
+<div class="scrim" id="scrim"></div>
+
+<div class="card dialog" id="dlg-new" role="dialog" aria-modal="true" aria-labelledby="dn-t">
+  <header><h3 id="dn-t">New watchlist</h3><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body">
+    <label for="new-name">Name</label>
+    <input class="field" id="new-name" maxlength="40" placeholder="e.g. Swedish industrials">
+    <div class="err" id="new-err"></div>
+    <div class="actions"><button class="pill" data-close>Cancel</button><button class="pill primary" id="new-ok">Create list</button></div>
   </div>
 </div>
 
@@ -155,6 +160,11 @@
     <div class="err" id="unlock-err"></div>
     <div class="actions"><button type="button" class="link-btn" id="unlock-token" style="margin-right:auto">Use a token instead</button><button type="button" class="pill" data-close>Not now</button><button type="submit" class="pill primary" id="unlock-ok">Log in</button></div>
   </form>
+</div>
+
+<div class="card dialog" id="dlg-lists" role="dialog" aria-modal="true" aria-labelledby="dl-t">
+  <header><h3 id="dl-t">Watchlists on this device</h3><button class="icon-btn" data-close aria-label="Close">✕</button></header>
+  <div class="body" id="lists-body"></div>
 </div>
 
 <div class="card dialog" id="dlg-manage" role="dialog" aria-modal="true" aria-labelledby="dm-t">
@@ -183,8 +193,8 @@
 
 <div class="toast" id="toast" role="status"><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
 
-<script src="models.js?v=0.45"></script>
-<script src="company.js?v=0.45"></script>
-<script src="app.js?v=0.45"></script>
+<script src="models.js?v=0.46"></script>
+<script src="company.js?v=0.46"></script>
+<script src="app.js?v=0.46"></script>
 </body>
 </html>

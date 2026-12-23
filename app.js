@@ -1,6 +1,6 @@
 (function(){
 const $=id=>document.getElementById(id);
-const APP_VERSION="0.45";
+const APP_VERSION="0.46";
 /* ---------- release guard: all files must come from the same release ----------
    While GitHub Pages deploys an update, the browser can briefly get files from two versions.
    If so, show a short notice, refresh the files from the server and reload. */
@@ -163,6 +163,7 @@ async function loadMarket(showToast){
 }
 function renderStatus(){
   const el=$("data-status"); if(!el) return;
+  $("lists-where").innerHTML=!gh.token?"Lists are saved in this browser.":listErr?`<b class="neg">Your watchlists could not be saved: ${esc(listErr)}</b>`:"Watchlists are saved in your data repository.";
   const mErr=DS.models==="error"?` <b class="neg">Your models could not be loaded: ${esc(DS.modelsErr)}</b>`:"";
   if(MARKET) el.innerHTML=`Prices and key figures: end of day ${esc(fmtDate(MARKET.asOf))}, from Yahoo Finance (updated every weekday evening).${marketError?` <b class="neg">${esc(marketError)}</b>`:""}${mErr}`;
   else if(!gh.token&&LOCK) el.innerHTML=`Showing demo data. <button class="link-btn sm" data-unlock>Log in</button> to see your prices and models.`;
@@ -186,7 +187,7 @@ try{state=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){}
 if(!state||!Array.isArray(state.lists)||!state.lists.length){
   state={active:"l1",lists:[{id:"l1",name:"My watchlist",tickers:["HTRO","VOLV B","ATCO A","SEB A"]}]};
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){} queueListSync()}
 function active(){return state.lists.find(l=>l.id===state.active)||state.lists[0]}
 let unit="pct", tab="price", sort={key:null,dir:1};
 
@@ -283,7 +284,7 @@ function renderAddList(){
 
 /* ---------- dialogs ---------- */
 function openDlg(id){closeAll();$(id).classList.add("open");$("scrim").classList.add("open")}
-function closeAll(){["dlg-new","dlg-manage","dlg-add","dlg-settings","dlg-unlock","dlg-review","dlg-fva","scrim"].forEach(i=>$(i).classList.remove("open"));toggleMenu(false)}
+function closeAll(){["dlg-new","dlg-manage","dlg-add","dlg-lists","dlg-unlock","dlg-review","dlg-fva","scrim"].forEach(i=>$(i).classList.remove("open"));toggleMenu(false)}
 function manageView(step){
   const a=active(), n=a.tickers.length, b=$("manage-body");
   if(step===1){
@@ -315,7 +316,7 @@ $("toast-undo").onclick=()=>{if(undo)undo();undo=null;$("toast").classList.remov
 /* ---------- actions ---------- */
 function addTicker(t){const a=active();if(!a.tickers.includes(t)){a.tickers.push(t);save();renderAll();toast(`${info(t).name} added to ${a.name}`)}}
 function removeTicker(t){const a=active(),i=a.tickers.indexOf(t);if(i<0)return;a.tickers.splice(i,1);save();renderAll();
-  toast(`${info(t).name} removed`,()=>{a.tickers.splice(i,0,t);save();renderAll()})}
+  toast(`${info(t).name} removed`,()=>{const l=state.lists.find(x=>x.id===a.id);if(l&&!l.tickers.includes(t)){l.tickers.splice(i,0,t);save();renderAll()}})}
 
 document.addEventListener("click",e=>{
   if(!e.target.closest(".dd")) toggleMenu(false);
@@ -406,18 +407,25 @@ function renderAcct(){
     ${LOCK?`<button class="pill primary" data-unlock>Log in</button>`:""}</div>`;
   $("pw-sec").hidden=!gh.token; $("dev-sec").hidden=!showDev(); $("unlock-token").hidden=!devMode();
 }
+// the Settings page (#/settings); advanced = open Developer settings
 function openSettings(advanced){
+  closeAll();
+  if(location.hash!=="#/settings"){location.hash="#/settings";if(advanced===true)setTimeout(()=>{$("adv").open=true},50)}
+  else{renderSettings();if(advanced===true)$("adv").open=true}
+}
+function renderSettings(){
   $("gh-owner").value=gh.owner; $("gh-repo").value=gh.repo; $("gh-token").value="";
   $("gh-token").placeholder=gh.token?"Saved. Paste a new token to replace it":"github_pat_…";
-  $("gh-err").textContent=""; $("adv").open=advanced===true||(lockChecked&&!LOCK&&!gh.token);
-  renderAcct(); renderPwSection(); openDlg("dlg-settings");
+  $("gh-err").textContent=""; $("adv").open=lockChecked&&!LOCK&&!gh.token;
+  renderAcct(); renderNotif(); renderPwSection();
   if(!lockChecked) loadLock().then(()=>{renderAcct();renderPwSection();if(!LOCK&&!gh.token)$("adv").open=true});
 }
-$("settings-btn").onclick=()=>openSettings();
-$("acct").addEventListener("click",e=>{if(e.target.id==="logout") logOut()});
+$("acct").addEventListener("click",e=>{if(e.target.id==="logout"){e.target.disabled=true;leavePush().then(logOut)}});
+// logging out also stops notifications on this device (needs the token, so before it is removed; waits 6 s at most)
+const leavePush=()=>pushId()&&pushSupported()?Promise.race([turnPushOff().catch(()=>{}),new Promise(r=>setTimeout(r,6000))]):Promise.resolve();
 function logOut(){
   gh.token=""; try{localStorage.setItem(GH_KEY,JSON.stringify(gh));localStorage.removeItem(MKT_KEY)}catch(e){}
-  MARKET=null;marketError="";MODEL_INDEX=[];TEMPLATES=new Set();closeAll();renderAll();
+  MARKET=null;marketError="";MODEL_INDEX=[];TEMPLATES=new Set();closeAll();renderAll();if(currentView==="settings")renderSettings();
   toast(LOCK?"Logged out. Log in again with your password.":"Logged out. Showing demo data.");
 }
 $("gh-save").onclick=async()=>{
@@ -425,7 +433,7 @@ $("gh-save").onclick=async()=>{
   if(!owner||!repo||!token){$("gh-err").textContent="Fill in account, repository and token.";return}
   gh={owner,repo,token}; try{localStorage.setItem(GH_KEY,JSON.stringify(gh))}catch(e){}
   $("gh-save").disabled=true; const ok=await loadMarket(false); $("gh-save").disabled=false;
-  if(ok){closeAll();toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);loadModels()} else $("gh-err").textContent=marketError;
+  if(ok){closeAll();toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);loadModels();loadAlerts();syncLists();renderSettings()} else $("gh-err").textContent=marketError;
 };
 
 /* ---------- password unlock ----------
@@ -476,7 +484,7 @@ $("unlock-form").onsubmit=async e=>{
   gh={owner:LOCK.owner||gh.owner,repo:LOCK.repo||gh.repo,token};
   try{localStorage.setItem(GH_KEY,JSON.stringify(gh))}catch(e){}
   closeAll(); toast("Logged in. Loading your data…");
-  const ok=await loadMarket(false); loadModels();
+  const ok=await loadMarket(false); loadModels(); loadAlerts(); syncLists(); if(currentView==="settings") renderSettings();
   if(ok) toast(`Connected. Prices from ${fmtDate(MARKET.asOf)}`);
 };
 $("unlock-token").onclick=()=>openSettings(true);
@@ -520,6 +528,91 @@ $("pw-make").onclick=async()=>{
     catch(e){const t=$("pw-blob");t.focus();t.select();toast("Select all and copy")}
   };
 };
+
+/* ---------- watchlists in the data repo ----------
+   watchlists.json holds the lists of all your devices: {schema, lists:[{id,name,tickers}]}. The evening job reads it to know
+   which companies to send notifications about. Which list is open stays per device.
+   LIST_BASE is what this device last read or saved; the difference between that and the lists here is what you changed on
+   this device, so changes made on two devices are combined instead of one overwriting the other. */
+const LISTS_FILE="watchlists.json", BASE_KEY="wl-synced-v1";
+let LIST_BASE=null, listTimer=null, listErr="", listBusy=Promise.resolve();
+try{LIST_BASE=JSON.parse(localStorage.getItem(BASE_KEY)||"null")}catch(e){}
+const cleanLists=a=>(Array.isArray(a)?a:[]).filter(l=>l&&l.id&&l.name&&Array.isArray(l.tickers)).map(l=>({id:String(l.id),name:String(l.name),tickers:[...new Set(l.tickers.map(String))]}));
+const sameLists=(a,b)=>JSON.stringify(cleanLists(a))===JSON.stringify(cleanLists(b));
+const untouched=ls=>ls.length===1&&ls[0].id==="l1"&&ls[0].name==="My watchlist"&&ls[0].tickers.join()==="HTRO,VOLV B,ATCO A,SEB A";
+function mergeLists(base,mine,saved){
+  const by=(a,id)=>a.find(l=>l.id===id), out=[];
+  saved.forEach(r=>{
+    const b=by(base,r.id), m=by(mine,r.id);
+    if(!m){if(!b)out.push(r);return}                      // new on another device: keep; deleted here: drop
+    if(!b){out.push({...r,tickers:[...new Set([...r.tickers,...m.tickers])]});return}
+    const t=r.tickers.filter(x=>!b.tickers.includes(x)||m.tickers.includes(x));
+    m.tickers.forEach(x=>{if(!b.tickers.includes(x)&&!t.includes(x))t.push(x)});
+    // same companies: use this device's order (an undone removal goes back to its place)
+    const order=t.length===m.tickers.length&&t.every(x=>m.tickers.includes(x))?m.tickers:t;
+    out.push({id:r.id,name:m.name!==b.name?m.name:r.name,tickers:[...order]});
+  });
+  mine.forEach(m=>{if(!by(saved,m.id)&&!(by(base,m.id)&&sameLists([by(base,m.id)],[m])))out.push(m)}); // new here, or changed here after being deleted elsewhere
+  return out;
+}
+function takeLists(lists){
+  state.lists=lists.length?cleanLists(lists):[{id:"l"+Date.now(),name:"My watchlist",tickers:[]}];
+  if(!state.lists.some(l=>l.id===state.active)) state.active=state.lists[0].id;
+  LIST_BASE=cleanLists(lists);
+  try{localStorage.setItem(KEY,JSON.stringify(state));localStorage.setItem(BASE_KEY,JSON.stringify(LIST_BASE))}catch(e){}
+}
+// change a JSON file in the data repo, starting from the newest saved version (tries again if another device saved in between)
+async function updateJson(path,empty,change,message){
+  for(let i=0;;i++){
+    const f=await getJson(path), before=JSON.stringify(f.data), d=Object.assign({},JSON.parse(JSON.stringify(empty)),f.data||{});
+    change(d); if(f.data&&JSON.stringify(d)===before) return d;
+    try{await putFile(path,b64text(JSON.stringify(d,null,1)+"\n"),message,f.sha);return d}
+    catch(e){if(i>=3||!/error (409|422)/.test(e.message)) throw e; await new Promise(r=>setTimeout(r,400*(i+1)))}
+  }
+}
+function queueListSync(){
+  if(!gh.token||!LIST_BASE||sameLists(LIST_BASE,state.lists)) return;
+  clearTimeout(listTimer); listTimer=setTimeout(syncLists,1200);
+}
+// one at a time: read the saved lists, combine them with the changes made here, save if anything is new
+function syncLists(){clearTimeout(listTimer);return listBusy=listBusy.then(syncListsNow)}
+async function syncListsNow(){
+  if(!gh.token) return;
+  const token=gh.token;
+  try{
+    const f=await getJson(LISTS_FILE); if(gh.token!==token) return;
+    const saved=f.data?cleanLists(f.data.lists):null;
+    if(!LIST_BASE&&saved&&!untouched(cleanLists(state.lists))&&!sameLists(saved,state.lists)){askLists(saved);return}
+    if(!LIST_BASE&&saved) takeLists(saved);
+    else{
+      const before=cleanLists(state.lists);
+      let merged=before;
+      const d=await updateJson(LISTS_FILE,{schema:1,lists:[]},x=>{const s=cleanLists(x.lists);merged=saved?mergeLists(LIST_BASE||[],before,s):before;x.lists=merged},"Watchlists");
+      const now=cleanLists(state.lists);                  // something may have changed here while saving
+      const later=sameLists(now,before)?null:mergeLists(before,now,cleanLists(d.lists));
+      takeLists(d.lists);
+      if(later){state.lists=later;save()}
+    }
+    listErr=""; renderBanner(); renderTable();
+  }catch(e){listErr=netErr(e);console.error("watchlists",e)}
+  renderStatus();
+}
+// this device has lists of its own from before lists were saved in the data repo: ask once
+function askLists(saved){
+  const mine=cleanLists(state.lists).filter(l=>l.tickers.length), names=a=>a.map(l=>`<b>${esc(l.name)}</b> (${l.tickers.length})`).join(", ");
+  $("lists-body").innerHTML=`<p style="margin:0 0 10px;font-size:14px">Your saved watchlists: ${names(saved)}.</p>
+    <p style="margin:0;font-size:14px">This device also has: ${names(mine)||"an empty list"}. Do you want to add ${mine.length===1?"it":"them"} to your saved watchlists?</p>
+    <div class="actions"><button class="pill" id="lists-drop">No, use the saved ones</button><button class="pill primary" id="lists-add">Add</button></div>`;
+  openDlg("dlg-lists");
+  $("lists-drop").onclick=()=>{takeLists(saved);closeAll();renderAll()};
+  $("lists-add").onclick=()=>{
+    const all=[...saved];
+    mine.forEach((l,i)=>{if(saved.some(s=>s.name===l.name&&s.tickers.join()===l.tickers.join())) return;
+      let n=l.name; for(let k=2;all.some(x=>x.name.toLowerCase()===n.toLowerCase());k++) n=`${l.name} ${k}`;
+      all.push({id:`l${Date.now()}${i}`,name:n,tickers:l.tickers})});
+    takeLists(saved); state.lists=all; save(); closeAll(); renderAll(); toast("Watchlists added");
+  };
+}
 
 /* ---------- models in the data repo ----------
    models/index.json lists every upload (newest first); each upload has the original .xlsx and a .json
@@ -594,14 +687,18 @@ function setNav(view){
   document.querySelectorAll(".nav a[data-view]").forEach(a=>{if(a.dataset.view===view)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
 }
 function route(){
-  const m=/^#\/c\/(.+)$/.exec(location.hash);
-  if(m&&info(decodeURIComponent(m[1]))){currentView="company";$("view-models").hidden=true;setNav("watchlist");showCompany(decodeURIComponent(m[1]))}
-  else if(location.hash==="#/models"){currentView="models";currentCompany=null;$("view-company").hidden=true;$("view-watchlist").hidden=true;$("view-models").hidden=false;setNav("models");renderModelsPage();window.scrollTo(0,0)}
-  else{currentView="watchlist";currentCompany=null;$("view-company").hidden=true;$("view-models").hidden=true;$("view-watchlist").hidden=false;setNav("watchlist")}
+  const m=/^#\/c\/(.+)$/.exec(location.hash), show=v=>["watchlist","company","models","settings"].forEach(x=>{$("view-"+x).hidden=x!==v});
+  if(m&&info(decodeURIComponent(m[1]))){currentView="company";show("company");setNav("watchlist");showCompany(decodeURIComponent(m[1]));return}
+  currentCompany=null;
+  currentView=location.hash==="#/models"?"models":location.hash==="#/settings"?"settings":"watchlist";
+  show(currentView); setNav(currentView);
+  if(currentView==="models") renderModelsPage();
+  if(currentView==="settings") renderSettings();
+  if(currentView!=="watchlist") window.scrollTo(0,0);
 }
 function showCompany(t){
   const first=currentCompany!==t; currentCompany=t;
-  $("view-watchlist").hidden=true; $("view-company").hidden=false; if(first) window.scrollTo(0,0);
+  if(first) window.scrollTo(0,0);
   renderCompany();
 }
 const LOADING=new Set();
@@ -694,7 +791,7 @@ function companyCtx(){
   return {s:info(t),connected:!!gh.token,hasTemplate:TEMPLATES.has(safeT(t)),
     versions:MODEL_INDEX.filter(m=>m.ticker===t&&!m.hidden),latest:lm,data,result,actuals:ACTUALS[t]||null,hasActuals:!!ACTUALS[t],metric:chartMetric,unit:chartUnit,valMode,assumpOpen:ASSUMP_OPEN,
     wacc:lm?WACC_OVERRIDE[lm.json]:undefined,h:{fmt,pct,esc,fmtDate,flag,daysTo},cur:(info(t)||{}).currency||"SEK",fiscal:(FOREIGN[t]||{}).fiscal||null,
-    comparison:comparisonFor(t), apply:applyPreview(t),
+    alerts:alertsLoaded?alertsFor(t):null, comparison:comparisonFor(t), apply:applyPreview(t),
     status:{models:DS.models,modelsErr:DS.modelsErr,actualsErr:ACT_ERR[t]||"",modelDataErr:lm?MODEL_ERR[lm.json]||"":""}};
 }
 function renderCompany(){
@@ -721,6 +818,125 @@ window.addEventListener("hashchange",route);
 
 /* ---------- upload: read, review, save ---------- */
 let pending=null;
+/* ---------- alerts: alerts.json in the data repo ----------
+   {schema, types:{...on/off per alert}, returnLimit, companies:{TICKER:{target}}}
+   The evening job reads it; the job keeps what it has already sent in a file of its own. */
+const RETURN_LIMIT=0.15;
+// [key, name, explanation, on unless changed]
+const ALERT_TYPES=[["report","New report","When a company publishes its report",true],["price","Implied return above","Used when a company has a model but no target price",true],
+  ["upcoming","Report coming up","Two days before the report",false],["move","Big move","More than 7% in a day",false]];
+const alertOn=k=>ALERTS.types[k]??ALERT_TYPES.find(x=>x[0]===k)[3];
+let ALERTS={schema:1,types:{},companies:{}}, alertsLoaded=false;
+const defLimit=()=>ALERTS.returnLimit||RETURN_LIMIT;
+const alertsFor=t=>{const c=ALERTS.companies[t]||{};return {target:c.target||null,returnLimit:defLimit(),reportOn:alertOn("report"),priceOn:alertOn("price")}};
+async function loadAlerts(){
+  if(!gh.token){alertsLoaded=false;return}
+  try{const f=await getJson("alerts.json");if(f.data)ALERTS=Object.assign({schema:1,types:{},companies:{}},f.data);alertsLoaded=true;renderCompany();if(currentView==="settings")renderNotif()}
+  catch(e){console.error("alerts",e)}
+}
+const saveAlerts=async(change,msg)=>{ALERTS=await updateJson("alerts.json",{schema:1,types:{},companies:{}},change,msg)};
+const readNum=v=>{const n=parseFloat(String(v).replace(/\s/g,"").replace(",","."));return isFinite(n)&&n>0?n:null};
+// one price alert per company: its target price or, when none is set and it has a model, the implied return limit in Settings
+$("view-company").addEventListener("input",e=>{
+  if(e.target.id==="al-target") $("al-hint").innerHTML=MMCompany.targetHint(companyCtx(),readNum(e.target.value));
+});
+$("view-company").addEventListener("change",async e=>{
+  const k=e.target.dataset&&e.target.dataset.alert; if(!k) return;
+  const t=currentCompany, v=readNum(e.target.value);
+  try{await saveAlerts(d=>{d.companies[t]=Object.assign({},d.companies[t],{[k]:v})},`Alerts ${t}`);toast("Alert saved");renderCompany()}catch(err){toast(err.message)}
+});
+/* Settings: notifications on this device */
+const isIOS=()=>/iPhone|iPad/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const isPad=()=>/iPad/.test(navigator.userAgent)||navigator.platform==="MacIntel";
+const installed=()=>navigator.standalone===true||matchMedia("(display-mode: standalone)").matches;
+let pushOn=false, pushBusy="";
+/* push.json in the data repo: {schema, vapid:{publicKey,privateKey}, devices:[{id,name,app,endpoint,keys,added}]}
+   vapid is the key pair that signs the messages, made here the first time notifications are turned on. It can only be used
+   to send notifications to the devices in this file. The job lists connections the phone has closed under "gone" in
+   alert_state.json; the next time the app is opened there, it connects again. */
+const PUSH_KEY="mm-push-device", PUSH_FILE="push.json", PUSH_EMPTY={schema:1,devices:[]};
+const pushSupported=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+const b64url=buf=>b64(buf).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const unb64url=t=>unb64(t.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-t.length%4)%4));
+const pushId=()=>{try{return localStorage.getItem(PUSH_KEY)}catch(e){return null}};
+async function makeVapid(){
+  const k=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  return {publicKey:b64url(await crypto.subtle.exportKey("raw",k.publicKey)),privateKey:(await crypto.subtle.exportKey("jwk",k.privateKey)).d};
+}
+const deviceName=()=>isIOS()?(isPad()?"iPad":"iPhone"):/Android/.test(navigator.userAgent)?"Android":/Windows/.test(navigator.userAgent)?"Windows":/Mac/.test(navigator.userAgent)?"Mac":"Device";
+async function connectPush(id,fresh){
+  await navigator.serviceWorker.register("sw.js");
+  const reg=await navigator.serviceWorker.ready;
+  let p=(await getJson(PUSH_FILE)).data;
+  if(!p||!p.vapid){const v=await makeVapid();p=await updateJson(PUSH_FILE,PUSH_EMPTY,d=>{if(!d.vapid)d.vapid=v},"Notifications: keys")}
+  let sub=await reg.pushManager.getSubscription();
+  const key=p.vapid.publicKey, now=sub&&sub.options&&sub.options.applicationServerKey;
+  if(sub&&(fresh||(now&&b64url(now)!==key))){await sub.unsubscribe();sub=null}
+  if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:unb64url(key)});
+  const j=sub.toJSON(), old=(p.devices||[]).find(d=>d.id===id);
+  if(old&&old.endpoint===j.endpoint) return;
+  await updateJson(PUSH_FILE,PUSH_EMPTY,d=>{
+    d.devices=(d.devices||[]).filter(x=>x.id!==id&&x.endpoint!==j.endpoint);
+    d.devices.push({id,name:deviceName(),app:location.origin+location.pathname,endpoint:j.endpoint,keys:j.keys,added:new Date().toISOString().slice(0,10)});
+  },`Notifications: ${deviceName()} on`);
+}
+async function turnPushOn(){
+  // the phone's own question must come directly after the tap
+  const ok=await Notification.requestPermission();
+  if(ok!=="granted") throw new Error(ok==="denied"?`Notifications are blocked for Mr. Market. Allow them in the settings of your ${isIOS()?deviceName():"browser"}.`:"Notifications were not allowed.");
+  const id=pushId()||b64url(crypto.getRandomValues(new Uint8Array(9)));
+  await connectPush(id,false); try{localStorage.setItem(PUSH_KEY,id)}catch(e){} pushOn=true;
+}
+async function turnPushOff(){
+  const id=pushId();
+  await updateJson(PUSH_FILE,PUSH_EMPTY,d=>{d.devices=(d.devices||[]).filter(x=>x.id!==id)},`Notifications: ${deviceName()} off`);
+  try{localStorage.removeItem(PUSH_KEY)}catch(e){} pushOn=false;
+  const reg=await navigator.serviceWorker.getRegistration(), sub=reg&&await reg.pushManager.getSubscription(); if(sub) await sub.unsubscribe();
+}
+// each time the app is opened: is this device still connected?
+async function checkPush(){
+  const id=pushId(); if(!id||!gh.token||!pushSupported()) return;
+  if(Notification.permission!=="granted"){pushOn=false;return}
+  pushOn=true;
+  try{
+    const reg=await navigator.serviceWorker.getRegistration(), sub=reg&&await reg.pushManager.getSubscription();
+    const gone=((await getJson("alert_state.json")).data||{}).gone||[];
+    const mine=sub?[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(sub.endpoint)))].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,16):null;
+    await connectPush(id,!!mine&&gone.includes(mine));
+  }catch(e){pushOn=false;console.error("notifications",e)}
+  if(currentView==="settings") renderNotif();
+}
+async function sendTest(){
+  const r=await ghApi("/actions/workflows/test-notification.yml/dispatches",{method:"POST",body:JSON.stringify({ref:"main",inputs:{device:pushId()}}),headers:{"Content-Type":"application/json"}});
+  if(!r.ok) throw new Error(r.status===403?"The token can't send a test. Give it 'Actions: Read and write' access in GitHub.":`GitHub returned error ${r.status}.`);
+}
+$("notif-sec").addEventListener("click",async e=>{
+  const a={"push-on":[turnPushOn,"Turning on…","Notifications are on"],"push-off":[turnPushOff,"Turning off…","Notifications are off on this device"],"push-test":[sendTest,"Sending…","Test sent. It usually arrives within a minute or two"]}[e.target.id];
+  if(!a||pushBusy) return;
+  pushBusy=a[1]; const p=a[0](); renderNotif();
+  let msg=a[2]; try{await p}catch(err){msg=err.message;console.error("notifications",err)}
+  pushBusy=""; renderNotif(); toast(msg);
+});
+if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&typeof e.data.open==="string"&&e.data.open.startsWith("#/"))location.hash=e.data.open});
+function renderNotif(){
+  const el=$("notif-sec"); el.hidden=!gh.token; if(!gh.token) return;
+  const dev=isIOS()?(isPad()?"iPad":"iPhone"):"device";
+  const top=isIOS()&&!installed()?`<p class="dim al-p">On ${dev==="iPad"?"an iPad":"an iPhone"}, notifications work once Mr. Market is on your home screen.</p>
+      <ol class="pw-steps"><li>Tap the share button in Safari.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Open Mr. Market from there, log in and come back to Settings.</li></ol>`
+    :!pushSupported()?`<p class="dim al-p">${isIOS()?`Notifications need iOS 16.4 or later. Update your ${dev} to use them.`:"This browser cannot show notifications."}</p>`
+    :pushBusy?`<div class="acct"><span class="acct-dot"></span><div><b>${pushBusy}</b></div></div>`
+    :pushOn?`<div class="acct"><span class="acct-dot on"></span><div><b>On for this ${dev}</b></div><button class="pill sm" id="push-test">Send a test</button><button class="pill sm" id="push-off">Turn off</button></div>`
+    :`<div class="acct"><span class="acct-dot"></span><div><b>Off on this ${dev}</b></div><button class="pill sm primary" id="push-on">Turn on</button></div>`;
+  el.innerHTML=`<h2>Notifications</h2><p class="dim al-p">For every company in your watchlists, sent once a day after closing prices.</p><div class="al-top">${top}</div>
+    <div class="al-types">${ALERT_TYPES.map(([k,n,s])=>`<div class="al-type"><label for="at-${k}">${n}<small>${s}</small></label>${k==="price"?`<span class="al-in"><input class="field" id="al-default" type="text" inputmode="decimal" autocomplete="off" aria-label="Implied return limit, %" value="${+(defLimit()*100).toFixed(1)}"><span>%</span></span>`:""}<input type="checkbox" class="switch" role="switch" id="at-${k}" data-alert-type="${k}" ${alertOn(k)?"checked":""}></div>`).join("")}</div>`;
+}
+$("notif-sec").addEventListener("change",async e=>{
+  const k=e.target.dataset.alertType, on=e.target.checked;
+  try{
+    if(k) await saveAlerts(d=>{d.types[k]=on},"Alert settings");
+    else if(e.target.id==="al-default"){const v=(readNum(e.target.value)||RETURN_LIMIT*100)/100;await saveAlerts(d=>{d.returnLimit=v},"Alert settings");renderNotif();toast("Saved")}
+  }catch(err){if(k)e.target.checked=!on;toast(err.message)}
+});
 $("view-company").addEventListener("click",async e=>{
   const b=e.target.closest("[data-action]"); if(!b) return;
   const t=currentCompany, a=b.dataset.action;
@@ -1029,7 +1245,7 @@ function renderModelsPage(){
     const shown=MM.filter==="update"?rows.filter(r=>r.status.kind==="update"):rows;
     const loading=gh.token&&DS.models==="loading", failed=gh.token&&DS.models==="error";
     let h=`<div class="mm-head"><h1>My models</h1><button class="pill primary" data-mm="upload"><svg><use href="#i-up"/></svg>Upload new model</button></div>`;
-    if(!gh.token) h+=`<section class="card mm-empty"><p>Connect GitHub under Settings (on the watchlist page) to see and store your models.</p></section>`;
+    if(!gh.token) h+=`<section class="card mm-empty"><p>Connect GitHub under Settings to see and store your models.</p></section>`;
     else if(failed) h+=`<section class="card mm-empty"><div class="warn"><b>Your models could not be loaded from GitHub.</b> ${esc(DS.modelsErr)}</div><div class="cp-actions" style="margin-top:10px"><button class="pill" data-mm="retry">Try again</button></div></section>`;
     else if(loading&&!rows.length) h+=`<section class="card mm-empty"><p class="dim">Loading your models…</p></section>`;
     else if(!rows.length) h+=`<section class="card mm-empty"><h2>No models yet</h2><p class="dim">Upload your DCF with the Mr. Market transfer sheet. Mr. Market reads which company it is for and keeps every version here.</p></section>`;
@@ -1112,9 +1328,9 @@ async function checkForUpdate(){
     url.searchParams.set("v",v); location.replace(url.toString());
   }catch(e){}
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForUpdate()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){checkForUpdate();if(LIST_BASE)syncLists()}else if(listTimer)syncLists()});
 
-function renderAll(){renderBanner();renderTable();renderStatus();renderCompany();renderModelsPage()}
+function renderAll(){if(currentView==="settings")renderAcct();renderBanner();renderTable();renderStatus();renderCompany();renderModelsPage()}
 window.addEventListener("error",e=>{if(e&&e.message)toast("Something went wrong: "+e.message)});
 window.addEventListener("unhandledrejection",e=>{const m=e&&e.reason&&(e.reason.message||String(e.reason));if(m)toast("Something went wrong: "+m)});
 $("app-version").textContent=APP_VERSION;
@@ -1122,6 +1338,9 @@ renderAll();
 route();
 loadMarket(false);
 loadModels();
+loadAlerts();
+syncLists();
+checkPush();
 checkForUpdate();
 if(!gh.token) loadLock().then(l=>{if(l&&!gh.token&&!document.querySelector(".dialog.open")) openUnlock()});
 })();

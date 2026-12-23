@@ -686,6 +686,30 @@
     return `<section class="card cp-chart"><h2>Model history</h2><p class="sub">Every version of your model. Where a report came out while a version was in use, you can compare its forecast with the outcome.</p>
       <div class="tbl-scroll"><table class="versions mh"><thead><tr><th>Uploaded</th><th>Version</th><th>Based on</th><th class="r">Value per share</th><th class="r">Change</th><th class="r">Share price</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
+  /* ---------- alerts: one price alert per company ----------
+     Your target price. The line below it shows the implied return at that price. With a model but no target,
+     the implied return limit in Settings is used. The evening job compares it with the closing price. */
+  function targetHint(ctx, target) {
+    const { h, s, data, latest, alerts } = ctx, price = s.price;
+    if (!target) return !latest ? "No target set, so no price alert" : alerts.priceOn ? `Alert when the implied return is above ${+(alerts.returnLimit * 100).toFixed(1)}%` : "";
+    const gap = !price ? "" : price < target ? "The price is already below" : `${((1 - target / price) * 100).toFixed(1)}% below the price now`;
+    if (!data) return gap;
+    const imp = impliedWacc(Object.assign({}, ctx, { s: Object.assign({}, s, { price: target }) })), rg = waccRange(data);
+    const ret = imp.wacc != null ? `${(imp.wacc * 100).toFixed(1)}%` : /above/.test(imp.error || "") ? `above ${rg.max}%` : `below ${rg.min}%`;
+    return `<b>Implied return ${ret}</b> at this price`;
+  }
+  function alertsCard(ctx) {
+    const { h, s, alerts } = ctx, cur = h.esc(ctx.cur || "SEK"), nr = s.nextReportInfo;
+    return `<section class="card cp-chart" id="alerts-card"><h2>Alerts</h2><p class="sub">Sent to your phone after closing prices. Choose which alerts you get under <a href="#/settings">Settings</a>.</p>
+      <div class="al-grid">
+        <div><label for="al-target">Share price below</label>
+          <span class="al-in"><input class="field" id="al-target" data-alert="target" type="text" inputmode="decimal" autocomplete="off" placeholder="Not set" value="${alerts.target ? h.fmt(alerts.target).replace(/,/g, "") : ""}"><span>${cur}</span></span>
+          <small id="al-hint">${targetHint(ctx, alerts.target)}</small></div>
+        <div><label>Next report</label>
+          <b class="al-rep">${nr ? h.esc(`${nr.quarter}, ${h.fmtDate(nr.date)}`) : "No date yet"}</b>
+          <small>${nr && alerts.reportOn ? "You get a message when it is out" : ""}</small></div>
+      </div></section>`;
+  }
   const FVA_KEY = x => x.version.json + "|" + x.quarter;
 
   /* ---------- Key assumptions: full years, 2021 actuals to the last forecast year ----------
@@ -862,6 +886,9 @@
     if (!connected) html += `<p class="note">Connect GitHub under Settings to store models and transfer sheets.</p>`;
     html += `</section>`;
 
+    // ---- target price and return limit for phone notifications
+    if (connected && ctx.alerts) html += safe("Alerts", h, () => alertsCard(ctx));
+
     // ---- the newest report vs your forecast (until you update your model)
     if (latest) html += safe("Report vs your forecast", h, () => reportCard(ctx));
 
@@ -886,5 +913,5 @@
     el.innerHTML = `<div class="cp">${html}</div>`;
   }
 
-  window.MMCompany = { VERSION: "0.45", render, updateValuation, impliedWacc, fvaPopup };
+  window.MMCompany = { VERSION: "0.46", render, updateValuation, impliedWacc, fvaPopup, targetHint };
 })();

@@ -995,5 +995,5 @@
     return res;
   }
 
-  window.MMModels = { VERSION: "0.45", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, rollSheetYear, rollYear, applySplit, yearRollInfo, quartersBack };
+  window.MMModels = { VERSION: "0.46", readWorkbook, parseTransferSheet, computeValuation, readActuals, rollForward, refreshHistory, compareHistory, applyQuarterToSheet, rollSheetYear, rollYear, applySplit, yearRollInfo, quartersBack };
 })();
